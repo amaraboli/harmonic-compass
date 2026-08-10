@@ -56,6 +56,43 @@ memory. All held up exactly as written, no fixes needed:
 - "Backdoor dominant" and "Picardy third" are confirmed standard terms, used the
   way the engine uses them.
 
+## The library
+Two libraries, kept deliberately separate:
+
+- **Built-in reference songs** (`src/engine/fixtures.js`) — 18 songs
+  hard-coded into the app, covering all four modes the key detector
+  supports plus the devices it knows about (secondary dominants, modal
+  interchange, minor ii–V, real modulation). They give a fresh install
+  something real to explore, feed the suggestion corpus on day one, and
+  act as permanent regression anchors.
+- **Your own songs** — everything you save.
+
+Every song records which it is. That distinction is load-bearing: "this
+move appears in 3 of your songs" has to mean *your* songs, and novelty
+("surprise against your own library") stops meaning anything if songs the
+app shipped with are counted as your writing. So the app tracks both and
+says which it's talking about — reporting statistical confidence and
+personal attribution as the separate questions they are.
+
+Export writes your songs by default, since the built-ins already ship with
+the app. Import merges rather than overwrites, and re-analyzes everything
+through the current engine so an old backup arrives up to date.
+
+### The corpus as a benchmark
+Because each reference song declares the key a musician would write on the
+chart, running the detector across all 18 turns the library into a scored
+benchmark. It currently agrees on **13 of 18**. The five divergences are
+tracked in the test suite as known engine behavior, not hidden — two are
+genuine ambiguity (Sweet Home Alabama-style major/Mixolydian arguments),
+and two point at specific, fixable weaknesses: a bias toward the relative
+minor in songs with borrowed chords, and two-chord vamps never seeing
+their own loop. Fixing one makes the test fail, which is the point.
+
+**Verification status**: 17 of the 18 are marked `verified: false` — the
+progressions are well-known and very probably right, but haven't been
+checked against a source or an instrument. The flag records that debt
+rather than quietly assuming it away.
+
 ## Stack
 Vite + React 18, Tone.js (Salamander Grand samples), localStorage persistence.
 The theory engine (`src/engine/`) is pure JavaScript with no UI dependencies.

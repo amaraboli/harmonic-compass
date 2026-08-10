@@ -1,6 +1,27 @@
 import { noteAt, parseChord } from './theory.js';
 import { progressionSignature, romanTemplate, toRelativeDurations, transposeToC } from './knowledge.js';
-import { FIXTURES, expandFixture } from './fixtures.js';
+import { FIXTURES, FIXTURE_VERSION, expandFixture } from './fixtures.js';
+
+/* ----- Provenance -----
+   Every song records where it came from. This is not bookkeeping for its
+   own sake — three features depend on the distinction being real:
+
+     · The corpus says things like "this move appears in 3 of your songs."
+       If built-in reference songs were counted as yours, that sentence
+       would be false, and novelty ("surprise against your own library")
+       would silently start measuring the pop canon instead of you.
+     · Export can offer just your own work, so the file you carry between
+       machines isn't padded with songs the app already ships.
+     · Handing the app to someone else needs no curation step: they get the
+       built-ins and none of your writing, because the two are separable
+       rather than tangled in one undifferentiated list.
+
+   Songs saved before this field existed are migrated on first load. */
+const ORIGIN_USER = 'user';
+const ORIGIN_BUILTIN = 'builtin';
+
+const SEED_VERSION_KEY = 'seed-version';   // stored via window.storage
+const LEGACY_SEED_FLAG = 'hc:seeded-fixtures'; // the old one-shot localStorage flag
 
 const HAS_STORAGE = typeof window !== 'undefined' && window.storage;
 
@@ -66,12 +87,14 @@ function makeId() {
 }
 
 // Save a song. Also auto-extracts/updates the matching template.
-async function saveSong({ title, artist, originalKey, mode, chords, label, notes, timeSignature, defaultBeats, sections }) {
+async function saveSong({ title, artist, originalKey, mode, chords, label, notes, timeSignature, defaultBeats, sections, origin, verified }) {
   const id = makeId();
   const signature = progressionSignature(chords, originalKey);
   const song = {
     id,
     type: 'song',
+    origin: origin === ORIGIN_BUILTIN ? ORIGIN_BUILTIN : ORIGIN_USER,
+    verified: verified === true,
     title: title || 'Untitled',
     artist: artist || '',
     label: label || '',
@@ -245,42 +268,149 @@ async function deleteTemplate(id) {
   return libDelete('template:' + id);
 }
 
-// Export entire library to JSON
-async function exportLibrary() {
+/* ----- Export / import -----
+
+   The library is the point of this app: an engine can be rebuilt from
+   source, but a corpus of songs you entered by hand cannot. Everything
+   below treats the export file as the durable artifact and the browser as
+   the disposable cache — which is the correct way round, and the opposite
+   of how localStorage alone behaves.
+
+   The file carries a format tag and a version so a reader can tell what it
+   is holding and refuse gracefully rather than half-importing something
+   unrecognisable. Files written before this envelope existed were bare
+   {songs, templates} objects; those are still accepted. */
+
+const EXPORT_FORMAT = 'harmonic-compass-library';
+const EXPORT_VERSION = 1;
+
+/* `scope` — 'user' writes only songs you entered, which is what you want
+   when moving your own work between machines (the built-ins are already
+   in the app, and shipping them back in would duplicate them). 'all'
+   writes everything, for a genuine full backup. */
+function buildExport(lib, scope = 'user') {
+  const keep = scope === 'all'
+    ? () => true
+    : (s) => (s.origin || ORIGIN_USER) !== ORIGIN_BUILTIN;
+  const songs = lib.songs.filter(keep);
+  const songIds = new Set(songs.map(s => s.id));
+  /* Templates are derived from songs, so carrying one whose every source
+     song was filtered out would import as an orphan citing songs that
+     aren't in the file. Keep only templates with surviving evidence, or
+     templates saved directly with no source song at all. */
+  const templates = lib.templates.filter(t => {
+    const sources = t.sourceSongs || [];
+    return sources.length === 0 || sources.some(s => songIds.has(s.songId));
+  });
+  return {
+    format: EXPORT_FORMAT,
+    version: EXPORT_VERSION,
+    exportedAt: new Date().toISOString(),
+    scope,
+    songCount: songs.length,
+    templateCount: templates.length,
+    songs,
+    templates,
+  };
+}
+
+async function exportLibrary(scope = 'user') {
   const lib = await loadLibrary();
-  const blob = new Blob([JSON.stringify(lib, null, 2)], { type: 'application/json' });
+  const payload = buildExport(lib, scope);
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `harmonic-compass-library-${new Date().toISOString().slice(0,10)}.json`;
+  a.download = `harmonic-compass-${scope}-${new Date().toISOString().slice(0,10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
+  return payload;
 }
 
+/* Parse and validate a library file without touching storage, so a bad
+   file is rejected before anything is written rather than halfway through.
+   Returns { ok, songs, templates, error }. */
+function parseLibraryFile(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'Not valid JSON — is this a Harmonic Compass export?' };
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { ok: false, error: 'File does not contain a library object.' };
+  }
+  // Files written before the envelope existed have no format tag; accept
+  // them as long as they carry something recognisable.
+  if (data.format && data.format !== EXPORT_FORMAT) {
+    return { ok: false, error: `Unrecognised format "${data.format}".` };
+  }
+  if (data.version && data.version > EXPORT_VERSION) {
+    return { ok: false, error: `File is version ${data.version}; this app reads up to ${EXPORT_VERSION}. Update the app first.` };
+  }
+  if (!Array.isArray(data.songs) && !Array.isArray(data.templates)) {
+    return { ok: false, error: 'No songs or templates found in this file.' };
+  }
+  const validSong = (s) => s && typeof s === 'object' &&
+    typeof s.title === 'string' && Array.isArray(s.chords) &&
+    Number.isInteger(s.originalKey) &&
+    s.chords.every(c => c && Number.isInteger(c.root) && typeof c.quality === 'string');
+  return {
+    ok: true,
+    songs: (data.songs || []).filter(validSong),
+    templates: (data.templates || []).filter(t => t && typeof t === 'object' && typeof t.signature === 'string'),
+    malformed: (data.songs || []).filter(s => !validSong(s)).length,
+  };
+}
+
+/* Import merges rather than overwrites. The previous implementation wrote
+   every incoming record straight onto its own id, which silently destroyed
+   any local song that happened to share one — the worst possible outcome
+   for the one file you'd reach for after losing data. Now a song that is
+   already here (same title + artist + chord signature) is skipped, and
+   anything genuinely new is given a fresh id so it cannot collide.
+
+   Returns a report so the UI can say what actually happened instead of
+   claiming success unconditionally. */
 async function importLibrary(file) {
-  const text = await file.text();
-  const data = JSON.parse(text);
-  if (data.songs) {
-    for (const s of data.songs) {
-      if (s.id) await libSave('song:' + s.id, s);
-    }
+  const text = typeof file === 'string' ? file : await file.text();
+  const parsed = parseLibraryFile(text);
+  if (!parsed.ok) return { ok: false, error: parsed.error, added: 0, skipped: 0 };
+
+  const existing = await loadLibrary();
+  const seen = new Set(existing.songs.map(s =>
+    [(s.title || '').toLowerCase(), (s.artist || '').toLowerCase(), s.signature].join('|')));
+
+  let added = 0, skipped = 0;
+  for (const s of parsed.songs) {
+    const stamp = [(s.title || '').toLowerCase(), (s.artist || '').toLowerCase(), s.signature].join('|');
+    if (seen.has(stamp)) { skipped++; continue; }
+    seen.add(stamp);
+    /* Re-save through the real pipeline so every derived field (roman
+       numerals, C-transposition, per-section templates) is recomputed by
+       the current engine. An old export made by an earlier version then
+       arrives fully up to date instead of carrying stale analysis. */
+    await saveSong({
+      title: s.title, artist: s.artist, originalKey: s.originalKey,
+      mode: s.mode, chords: s.chords, label: s.label, notes: s.notes,
+      timeSignature: s.timeSignature, defaultBeats: s.defaultBeats,
+      sections: s.sections, origin: s.origin, verified: s.verified,
+    });
+    added++;
   }
-  if (data.templates) {
-    for (const t of data.templates) {
-      if (t.id) await libSave('template:' + t.id, t);
-    }
-  }
+  return { ok: true, added, skipped, malformed: parsed.malformed || 0 };
 }
 
 /* Seed the built-in reference songs into the library. Runs each fixture
    through the real saveSong pipeline so key detection, roman numerals and
    per-section template extraction all happen exactly as they would for a
    hand-entered song — the fixtures get no special treatment. Skips any
-   fixture whose title+artist already exists, so it's safe to call twice.
+   fixture whose title+artist already exists, so it's safe to call twice
+   and safe to call after the corpus has grown.
    Returns the number of songs actually added. */
 async function seedFixtures() {
   const existing = await loadLibrary();
-  const have = new Set(existing.songs.map(s => (s.title + '|' + s.artist).toLowerCase()));
+  const have = new Set(existing.songs.map(s => ((s.title || '') + '|' + (s.artist || '')).toLowerCase()));
   let added = 0;
   for (const fx of FIXTURES) {
     const stamp = (fx.title + '|' + fx.artist).toLowerCase();
@@ -291,10 +421,55 @@ async function seedFixtures() {
       title: fx.title, artist: fx.artist, originalKey, mode: fx.mode,
       chords, label: fx.label, notes: fx.notes,
       timeSignature: fx.timeSignature, defaultBeats: fx.defaultBeats, sections,
+      origin: ORIGIN_BUILTIN, verified: fx.verified,
     });
     added++;
   }
+  await libSave(SEED_VERSION_KEY, FIXTURE_VERSION);
   return added;
 }
 
-export { HAS_STORAGE, deleteSong, deleteTemplate, detachSongFromTemplates, exportLibrary, extractSectionTemplates, importLibrary, libDelete, libGet, libList, libSave, loadLibrary, makeId, saveSong, saveTemplateOnly, seedFixtures, updateSong, updateTemplate, upsertTemplate };
+/* Backfill provenance onto songs saved before `origin` existed.
+
+   A song is built-in if its title+artist matches a fixture; everything
+   else is the user's own. This matters more than it looks: get it wrong in
+   the permissive direction and the app starts counting songs it shipped
+   with as the user's own writing, which is precisely the false claim the
+   origin field exists to prevent. Runs once and is idempotent. */
+async function migrateOrigins() {
+  const keys = await libList('song:');
+  const fixtureStamps = new Set(FIXTURES.map(f => (f.title + '|' + f.artist).toLowerCase()));
+  let migrated = 0;
+  for (const k of keys) {
+    const s = await libGet(k);
+    if (!s || s.origin) continue;
+    const stamp = ((s.title || '') + '|' + (s.artist || '')).toLowerCase();
+    const origin = fixtureStamps.has(stamp) ? ORIGIN_BUILTIN : ORIGIN_USER;
+    await libSave(k, { ...s, origin });
+    migrated++;
+  }
+  return migrated;
+}
+
+/* Called once on startup. Brings any library — brand new, or one seeded
+   under the old one-shot flag — up to the current fixture corpus without
+   ever duplicating or overwriting what's already there.
+
+   The old behavior stored a single `hc:seeded-fixtures` flag and never
+   looked at fixtures again, so a library created at version 1 could never
+   receive a song added at version 2. Comparing versions instead means the
+   corpus can keep growing and existing installs keep up. */
+async function syncBuiltInLibrary() {
+  const migrated = await migrateOrigins();
+  const storedVersion = await libGet(SEED_VERSION_KEY);
+  const legacySeeded = typeof localStorage !== 'undefined' && localStorage.getItem(LEGACY_SEED_FLAG);
+  // A library seeded under the old flag is treated as version 1.
+  const at = storedVersion !== null && storedVersion !== undefined
+    ? storedVersion
+    : (legacySeeded ? 1 : 0);
+  if (at >= FIXTURE_VERSION) return { added: 0, migrated, from: at, to: FIXTURE_VERSION };
+  const added = await seedFixtures();
+  return { added, migrated, from: at, to: FIXTURE_VERSION };
+}
+
+export { HAS_STORAGE, ORIGIN_BUILTIN, ORIGIN_USER, EXPORT_FORMAT, EXPORT_VERSION, buildExport, deleteSong, deleteTemplate, detachSongFromTemplates, exportLibrary, extractSectionTemplates, importLibrary, libDelete, libGet, libList, libSave, loadLibrary, makeId, migrateOrigins, parseLibraryFile, saveSong, saveTemplateOnly, seedFixtures, syncBuiltInLibrary, updateSong, updateTemplate, upsertTemplate };

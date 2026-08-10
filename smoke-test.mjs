@@ -291,8 +291,9 @@ t('corpus suggests after C', sugg.length > 0, true);
     async list(p=''){return{keys:[...mem.keys()].filter(x=>x.startsWith(p)),prefix:p};},
   }};
   const { seedFixtures, loadLibrary } = await import('./src/engine/storage.js');
+  const { FIXTURES } = await import('./src/engine/fixtures.js');
   const added = await seedFixtures();
-  t('fixture: Althea seeds once', added, 1);
+  t('fixture: seeds the whole built-in corpus', added, FIXTURES.length);
   t('fixture: re-seeding is idempotent', await seedFixtures(), 0);
   const lib = await loadLibrary();
   const althea = lib.songs.find(s => s.title === 'Althea');
@@ -304,7 +305,13 @@ t('corpus suggests after C', sugg.length > 0, true);
   t('fixture: riff template ii-I-V-I extracted', romans.includes('ii I V I'), true);
   t('fixture: chorus template extracted', romans.includes('I iii IV I iii V ii I V'), true);
   t('fixture: interlude IV-♭VII-V (borrowed Mixolydian) extracted', romans.includes('IV ♭VII V'), true);
-  t('fixture: no giant whole-song template leaked', lib.templates.every(x => x.romanTemplate.length < 12), true);
+  // Scoped to Althea: its own sections must stay small, rather than one
+  // 210-chord clone. (Other fixtures legitimately have longer cells — a
+  // 12-bar blues chorus is 12 chords by definition.)
+  const altheaTemplates = lib.templates.filter(x =>
+    (x.sourceSongs || []).some(s => s.songId === althea.id));
+  t('fixture: no giant whole-song Althea template leaked',
+    altheaTemplates.every(x => x.romanTemplate.length < 12), true);
 
   // "Load unique only" — Althea's 16 sections should collapse to the 4
   // genuinely distinct progressions (riff, chorus, interlude, fade).
@@ -579,6 +586,184 @@ t('corpus suggests after C', sugg.length > 0, true);
   t('accuracy: OMT reference — Nebenverwandt(C) = Fm', findTransform(parseChord('C'), parseChord('Fm')).label, 'N');
   t('accuracy: OMT reference — Hexpole(C) = Abm', findTransform(parseChord('C'), parseChord('Abm')).label, 'H');
   t('accuracy: OMT reference — Slide(C) = C#m', findTransform(parseChord('C'), parseChord('C#m')).label, 'S');
+}
+
+/* ============================================================
+   FIXTURE CORPUS — integrity, key-detection benchmark, provenance
+   ============================================================ */
+{
+  const { FIXTURES, FIXTURE_VERSION, expandFixture } = await import('./src/engine/fixtures.js');
+
+  // ----- Integrity: every fixture must be well-formed and parseable -----
+  let structureOk = true, chordsOk = true;
+  for (const fx of FIXTURES) {
+    if (!fx.title || !fx.artist || !fx.key || !fx.mode || !Array.isArray(fx.form) || fx.form.length === 0) structureOk = false;
+    if (!parseChord(fx.key)) structureOk = false;
+    try { expandFixture(fx, parseChord); } catch { chordsOk = false; }
+  }
+  t('corpus: every fixture is well-formed', structureOk, true);
+  t('corpus: every fixture chord symbol parses', chordsOk, true);
+  t('corpus: titles are unique', new Set(FIXTURES.map(f => f.title + '|' + f.artist)).size, FIXTURES.length);
+  t('corpus: version is a positive integer', Number.isInteger(FIXTURE_VERSION) && FIXTURE_VERSION > 0, true);
+
+  // Coverage: the corpus exists partly to exercise the engine's range, so
+  // every mode the key detector can return must appear in it.
+  const modes = new Set(FIXTURES.map(f => f.mode));
+  t('corpus: covers all four detectable modes',
+    ['major','minor','mixolydian','dorian'].every(m => modes.has(m)), true);
+  t('corpus: is large enough for novelty to be meaningful', FIXTURES.length >= 5, true);
+
+  /* ----- Key-detection benchmark -----
+
+     Each fixture declares the key a musician would write on the chart.
+     Running the detector over all of them turns the corpus into a scored
+     benchmark rather than a pile of samples.
+
+     The divergences below are REAL, CURRENT ENGINE BEHAVIOUR, not musical
+     truth — they are listed so that progress is visible and regressions
+     are not. Two distinct causes, both worth fixing:
+
+       · Relative-minor bias (Creep, Autumn Leaves). A minor key's scale
+         set is natural minor PLUS the raised 7th, so it forgives
+         chromatic notes that the relative major has to pay for. Creep's
+         B7 and Cm are both free in E minor and cost G major -12, a swing
+         far larger than any structural evidence can answer.
+       · Two-chord vamps get no loop evidence (Oye Como Va). motionEvidence
+         only wraps a section back to its start when it holds 3+ chords, so
+         an Am7–D7 vamp never sees its own D7→Am7 return — the very motion
+         that makes it Dorian rather than an unresolved ii–V in G.
+
+     Mad World ties exactly (gap 0.0) and 12-Bar Blues loses by roughly the
+     modal prior; both are honest ambiguity rather than clear error.
+
+     If a fix moves one of these into agreement, this test fails and the
+     entry should be deleted. That is the intended way to use it. */
+  const KNOWN_DIVERGENCES = new Set([
+    'Oye Como Va', 'Mad World', 'Autumn Leaves', '12-Bar Blues in C', 'Creep',
+  ]);
+
+  let agree = 0;
+  const unexpected = [];
+  for (const fx of FIXTURES) {
+    const declRoot = parseChord(fx.key).root;
+    const { chords, sections } = expandFixture(fx, parseChord);
+    const a = analyzeKeyAmbiguity(chords, fx.defaultBeats, sections.map(s => s.at));
+    const ok = a.primary.tonic === declRoot && a.primary.mode === fx.mode;
+    if (ok) agree++;
+    if (ok === KNOWN_DIVERGENCES.has(fx.title)) unexpected.push(fx.title + (ok ? ' (now agrees)' : ' (now differs)'));
+  }
+  t('benchmark: key detection agrees except on the known divergences', unexpected, []);
+  t('benchmark: agreement is ' + agree + '/' + FIXTURES.length,
+    agree, FIXTURES.length - KNOWN_DIVERGENCES.size);
+}
+
+/* ----- Provenance, seeding, and export/import -----
+   The library is the only thing in this app that cannot be rebuilt from
+   source, so these paths get the same scrutiny as the theory engine. */
+{
+  const mem = new Map();
+  globalThis.window = { storage: {
+    async get(k){ if(!mem.has(k)) throw new Error('nf'); return {key:k,value:mem.get(k)};},
+    async set(k,v){mem.set(k,v);return{key:k,value:v};},
+    async delete(k){mem.delete(k);return{key:k,deleted:true};},
+    async list(p=''){return{keys:[...mem.keys()].filter(x=>x.startsWith(p)),prefix:p};},
+  }};
+  const S = await import('./src/engine/storage.js');
+  const { FIXTURES, FIXTURE_VERSION } = await import('./src/engine/fixtures.js');
+
+  // ----- Seed versioning: the bug that made new fixtures unreachable -----
+  const first = await S.syncBuiltInLibrary();
+  t('seed: fresh library receives the whole corpus', first.added, FIXTURES.length);
+  t('seed: records the corpus version it seeded at', await S.libGet('seed-version'), FIXTURE_VERSION);
+  const second = await S.syncBuiltInLibrary();
+  t('seed: syncing again adds nothing', second.added, 0);
+
+  // A library seeded at an older version must receive what it is missing.
+  await S.libSave('seed-version', FIXTURE_VERSION - 1);
+  await S.deleteSong((await S.loadLibrary()).songs.find(s => s.title === 'Creep').id);
+  const caughtUp = await S.syncBuiltInLibrary();
+  t('seed: an out-of-date library catches up on missing songs', caughtUp.added, 1);
+  t('seed: and only the missing one', (await S.loadLibrary()).songs.length, FIXTURES.length);
+
+  // ----- Provenance -----
+  let lib = await S.loadLibrary();
+  t('origin: seeded songs are marked built-in',
+    lib.songs.every(s => s.origin === S.ORIGIN_BUILTIN), true);
+
+  const mine = await S.saveSong({
+    title: 'My Tune', artist: '', originalKey: 0, mode: 'major',
+    chords: ['C','Am','F','G'].map(parseChord), sections: [],
+  });
+  t('origin: a hand-saved song defaults to user', mine.origin, S.ORIGIN_USER);
+
+  // Migration: a song stored before `origin` existed is classified by title.
+  await S.libSave('song:legacy1', { id: 'legacy1', type: 'song', title: 'Old Song', artist: '', chords: [], originalKey: 0 });
+  await S.libSave('song:legacy2', { id: 'legacy2', type: 'song', title: 'Althea', artist: 'Grateful Dead', chords: [], originalKey: 9 });
+  t('origin: migration backfills two legacy songs', await S.migrateOrigins(), 2);
+  t('origin: an unknown legacy song becomes user', (await S.libGet('song:legacy1')).origin, S.ORIGIN_USER);
+  t('origin: a legacy song matching a fixture becomes built-in', (await S.libGet('song:legacy2')).origin, S.ORIGIN_BUILTIN);
+  await S.deleteSong('legacy1'); await S.deleteSong('legacy2');
+
+  // ----- Corpus attribution: the honesty the origin field exists for -----
+  lib = await S.loadLibrary();
+  const corpus = buildCorpus(lib.songs);
+  t('corpus: counts built-in and user songs separately',
+    corpus.builtinSongCount + ':' + corpus.userSongCount, FIXTURES.length + ':1');
+  const suggestions = corpusSuggest(['C'].map(parseChord), 0, corpus, 5);
+  t('corpus: suggestions attribute evidence by origin',
+    suggestions.every(s => Array.isArray(s.yourSongs) && Array.isArray(s.referenceSongs)), true);
+  t('corpus: no built-in song is ever counted as one of yours',
+    suggestions.every(s => !s.yourSongs.includes('Althea')), true);
+
+  /* Novelty must not claim to describe the writer's taste when the corpus
+     is almost entirely songs the app shipped with. */
+  const nov = progressionNovelty(['C','Am','F','G'].map(parseChord), 0, corpus);
+  t('novelty: reliable once the corpus is large enough', nov.reliable, true);
+  t('novelty: not treated as personal when built-ins dominate', nov.personal, false);
+  t('novelty: label says reference songs, not "you"', /reference|conventional/.test(nov.label), true);
+
+  // ----- Export scoping -----
+  const userExport = S.buildExport(lib, 'user');
+  t('export: user scope carries only your songs', userExport.songs.length, 1);
+  t('export: user scope is tagged and versioned',
+    userExport.format + ':' + userExport.version, S.EXPORT_FORMAT + ':' + S.EXPORT_VERSION);
+  t('export: user scope drops templates with no surviving source song',
+    userExport.templates.every(tp => (tp.sourceSongs || []).length === 0 ||
+      tp.sourceSongs.some(s => s.songId === mine.id)), true);
+  const allExport = S.buildExport(lib, 'all');
+  t('export: all scope carries everything', allExport.songs.length, FIXTURES.length + 1);
+
+  // ----- Import validation: reject bad files before writing anything -----
+  t('import: rejects non-JSON', S.parseLibraryFile('not json{').ok, false);
+  t('import: rejects a foreign format', S.parseLibraryFile('{"format":"something-else","songs":[]}').ok, false);
+  t('import: refuses a file from a newer app version',
+    S.parseLibraryFile(`{"format":"${S.EXPORT_FORMAT}","version":999,"songs":[]}`).ok, false);
+  t('import: accepts a legacy bare {songs,templates} file',
+    S.parseLibraryFile('{"songs":[],"templates":[]}').ok, true);
+  t('import: drops malformed song records',
+    S.parseLibraryFile('{"songs":[{"title":"x"},{"nope":1}]}').songs.length, 0);
+
+  // ----- Round trip, and the overwrite bug it used to have -----
+  const before = (await S.loadLibrary()).songs.length;
+  const again = await S.importLibrary(JSON.stringify(userExport));
+  t('import: re-importing your own export adds nothing', again.added, 0);
+  t('import: and reports them as already present', again.skipped, 1);
+  t('import: library size is unchanged', (await S.loadLibrary()).songs.length, before);
+
+  const foreign = await S.importLibrary(JSON.stringify({
+    format: S.EXPORT_FORMAT, version: 1,
+    songs: [{ id: mine.id, title: 'Someone Elses Tune', artist: 'Them',
+              originalKey: 7, mode: 'major', chords: ['G','C','D'].map(parseChord), sections: [] }],
+    templates: [],
+  }));
+  t('import: a genuinely new song is added', foreign.added, 1);
+  /* The old implementation wrote incoming records straight onto their own
+     id, so a file sharing an id with a local song destroyed it silently.
+     The colliding id above must not have taken anything with it. */
+  const survived = await S.libGet('song:' + mine.id);
+  t('import: a colliding id does not destroy the local song', survived.title, 'My Tune');
+  t('import: and the incoming song exists alongside it',
+    (await S.loadLibrary()).songs.filter(s => s.title === 'Someone Elses Tune').length, 1);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

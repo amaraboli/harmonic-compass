@@ -52,25 +52,40 @@ function LibraryPanel({ library, onLoad, onRefresh, preferFlat }) {
     onRefresh();
   };
 
-  const handleExport = async () => {
-    await exportLibrary();
+  /* Export defaults to your own songs — the built-in reference songs ship
+     with the app, so writing them into a backup only pads the file and
+     re-imports as duplicates elsewhere. Holding shift takes everything,
+     for a true full snapshot. */
+  const handleExport = async (e) => {
+    const scope = e.shiftKey ? 'all' : 'user';
+    const payload = await exportLibrary(scope);
+    if (payload.songCount === 0 && scope === 'user') {
+      alert('No songs of your own to export yet — shift-click to export the built-in reference songs too.');
+    }
   };
 
   const handleSeed = async () => {
     const added = await seedFixtures();
     onRefresh();
-    alert(added > 0 ? `Added ${added} sample song${added===1?'':'s'}.` : 'Sample songs are already in your library.');
+    alert(added > 0 ? `Added ${added} reference song${added===1?'':'s'}.` : 'All reference songs are already in your library.');
   };
 
   const handleImport = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     try {
-      await importLibrary(file);
-      onRefresh();
-      alert('library imported');
+      const r = await importLibrary(file);
+      if (!r.ok) {
+        alert('Import failed: ' + r.error);
+      } else {
+        onRefresh();
+        const bits = [`Imported ${r.added} song${r.added===1?'':'s'}`];
+        if (r.skipped) bits.push(`${r.skipped} already in your library`);
+        if (r.malformed) bits.push(`${r.malformed} unreadable and skipped`);
+        alert(bits.join(' · '));
+      }
     } catch (err) {
-      alert('import failed: ' + err.message);
+      alert('Import failed: ' + err.message);
     }
     e.target.value = '';
   };

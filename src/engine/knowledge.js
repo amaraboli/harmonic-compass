@@ -173,14 +173,28 @@ function signatureRoot(chords, tonic) {
    key-independent degree:family space, remembering which songs
    provided each piece of evidence and which exact qualities
    (colors) were used. */
+/* Evidence remembers WHOSE song it came from. `cell.songs` maps a title to
+   its origin ('user' or 'builtin') rather than to `true`, so a suggestion
+   can distinguish "you have done this in 3 of your songs" — a real claim
+   about the writer — from "it appears in 3 reference songs the app ships
+   with", which is a claim about the canon and means something else
+   entirely. Conflating them would make the library's headline feature
+   quietly dishonest as soon as the built-in corpus grew beyond a token
+   example. Object.keys() still yields the titles, so older readers of this
+   structure keep working unchanged. */
 function buildCorpus(songs) {
-  const corpus = { bigrams: {}, trigrams: {}, openings: {}, songCount: songs.length };
+  const corpus = {
+    bigrams: {}, trigrams: {}, openings: {},
+    songCount: songs.length,
+    userSongCount: songs.filter(s => (s.origin || 'user') !== 'builtin').length,
+    builtinSongCount: songs.filter(s => s.origin === 'builtin').length,
+  };
   const record = (table, from, to, song) => {
     if (!table[from]) table[from] = {};
     if (!table[from][to.key]) table[from][to.key] = { count: 0, songs: {}, qualities: {} };
     const cell = table[from][to.key];
     cell.count++;
-    cell.songs[song.title] = true;
+    cell.songs[song.title] = song.origin || 'user';
     cell.qualities[to.quality] = (cell.qualities[to.quality] || 0) + 1;
   };
   for (const song of songs) {
@@ -190,7 +204,7 @@ function buildCorpus(songs) {
     const t0 = tokKey(toks[0]);
     if (!corpus.openings[t0]) corpus.openings[t0] = { count: 0, songs: {} };
     corpus.openings[t0].count++;
-    corpus.openings[t0].songs[song.title] = true;
+    corpus.openings[t0].songs[song.title] = song.origin || 'user';
     for (let i = 0; i < toks.length - 1; i++) {
       const to = { key: tokKey(toks[i+1]), quality: toks[i+1].quality };
       record(corpus.bigrams, tokKey(toks[i]), to, song);
@@ -217,10 +231,15 @@ function corpusSuggest(progression, tonic, corpus, max=5) {
         // pick the most common exact quality (color) seen in your songs
         const bestQuality = Object.entries(cell.qualities).sort((a,b)=>b[1]-a[1])[0][0];
         const [deg] = toKey.split(':');
+        const titles = Object.keys(cell.songs);
         results[toKey] = {
           chord: { root: mod12(tonic + parseInt(deg, 10)), quality: bestQuality },
           count: cell.count,
-          songs: Object.keys(cell.songs),
+          songs: titles,
+          // Split so the UI can attribute evidence accurately rather than
+          // calling every song in the corpus one of yours.
+          yourSongs: titles.filter(t => cell.songs[t] !== 'builtin'),
+          referenceSongs: titles.filter(t => cell.songs[t] === 'builtin'),
           via,
         };
       }
@@ -300,7 +319,21 @@ function progressionNovelty(chords, tonic, corpus) {
   let standout = null;
   for (const t of transitions) if (!standout || t.bits > standout.bits) standout = t;
 
-  const reliable = (corpus.songCount || 0) >= NOVELTY_MIN_SONGS;
+  /* Two different questions, deliberately not conflated:
+
+     `reliable` is about statistical power — are there enough songs here
+     for the number to mean anything at all?
+
+     `personal` is about attribution — is this corpus mostly the writer's
+     own work, or mostly the reference songs the app ships with? Only when
+     it's genuinely theirs can the app say "for you" and be telling the
+     truth. A corpus of built-ins can still be measured against; it just
+     answers a different question, and the label has to say so. */
+  const songCount = corpus.songCount || 0;
+  const userSongCount = corpus.userSongCount !== undefined ? corpus.userSongCount : songCount;
+  const builtinSongCount = corpus.builtinSongCount || 0;
+  const reliable = songCount >= NOVELTY_MIN_SONGS;
+  const personal = userSongCount >= NOVELTY_MIN_SONGS && userSongCount >= builtinSongCount;
 
   return {
     transitions,
@@ -309,18 +342,32 @@ function progressionNovelty(chords, tonic, corpus) {
     standout,
     unfamiliarCount: unfamiliar.length,
     familiarCount: transitions.length - unfamiliar.length,
-    songCount: corpus.songCount || 0,
+    songCount,
+    userSongCount,
+    builtinSongCount,
     reliable,
-    label: noveltyLabel(score, reliable),
+    personal,
+    label: noveltyLabel(score, reliable, personal),
   };
 }
 
-function noveltyLabel(score, reliable) {
+/* `personal` switches the wording between a claim about the writer and a
+   claim about the reference corpus. Saying "nothing like what you usually
+   save" about a library the user has barely contributed to would be a
+   fabrication dressed up as insight. */
+function noveltyLabel(score, reliable, personal = true) {
   if (!reliable) return 'not enough saved songs to judge';
-  if (score < 0.25) return 'well-worn ground for you';
-  if (score < 0.45) return 'mostly familiar, with a wrinkle';
-  if (score < 0.65) return 'a real departure';
-  return 'nothing like what you usually save';
+  if (personal) {
+    if (score < 0.25) return 'well-worn ground for you';
+    if (score < 0.45) return 'mostly familiar, with a wrinkle';
+    if (score < 0.65) return 'a real departure';
+    return 'nothing like what you usually save';
+  }
+  // Measured against the built-in reference corpus, not the writer's own.
+  if (score < 0.25) return 'common ground in the reference songs';
+  if (score < 0.45) return 'mostly conventional, with a wrinkle';
+  if (score < 0.65) return 'a departure from the reference songs';
+  return 'nothing like the reference songs';
 }
 
 /* ----- Chord identification: notes in, names out -----

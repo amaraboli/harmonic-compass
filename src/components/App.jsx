@@ -11,7 +11,7 @@ import { Tonnetz } from './Tonnetz.jsx';
 import { chordScaleSuggestions } from '../engine/scales.js';
 import { SCALE_LIBRARY, spellScale } from '../engine/library.js';
 import { MiniKeyboard, fitMidi, KB_LOW } from './RefKeyboard.jsx';
-import { libGet, libSave, loadLibrary, seedFixtures } from '../engine/storage.js';
+import { libGet, libSave, loadLibrary, syncBuiltInLibrary } from '../engine/storage.js';
 import { Piano } from './Piano.jsx';
 import { VoiceLeading } from './VoiceLeading.jsx';
 import { CircleOfFifths } from './CircleOfFifths.jsx';
@@ -123,19 +123,14 @@ function App() {
   }, []);
 
   useEffect(() => {
-    // A fresh install has an empty library. Rather than make you find and
-    // click "samples" yourself, seed the built-in reference songs the first
-    // time we ever see a truly empty library (no songs, no templates —
-    // someone who's deleted everything on purpose won't get re-seeded,
-    // since by then they'll have at least a template lying around... but to
-    // be safe this only ever fires once per browser via the flag below).
+    /* Bring the built-in reference songs up to date. This handles a fresh
+       install (seed everything) and an existing library alike: songs added
+       to the fixture corpus after you first ran the app arrive on the next
+       load, matched by title so nothing you've edited is touched and
+       nothing duplicates. It also backfills provenance onto songs saved
+       before the library tracked where a song came from. */
     (async () => {
-      const lib = await loadLibrary();
-      const seededBefore = localStorage.getItem('hc:seeded-fixtures');
-      if (lib.songs.length === 0 && lib.templates.length === 0 && !seededBefore) {
-        await seedFixtures();
-        localStorage.setItem('hc:seeded-fixtures', '1');
-      }
+      await syncBuiltInLibrary();
       setLibrary(await loadLibrary());
     })();
   }, []);
