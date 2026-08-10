@@ -1,0 +1,4201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Harmonic Compass</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<style>
+:root {
+  /* Surfaces — cool, calm neutrals (zinc family with subtle warmth) */
+  --bg: #fafaf9;            /* page background — neutral with hint of warmth */
+  --surface: #ffffff;       /* cards/panels */
+  --surface-2: #f4f4f5;     /* subtle alt surface (zinc-100) */
+  --surface-3: #e4e4e7;     /* deeper alt (zinc-200) */
+
+  /* Text — true neutral grays, not warm */
+  --ink: #18181b;           /* zinc-900, primary text */
+  --ink-2: #52525b;         /* zinc-600, secondary */
+  --mute: #a1a1aa;          /* zinc-400, tertiary / labels */
+
+  /* Borders — barely-there hairlines */
+  --line: #e4e4e7;          /* zinc-200, hairline */
+  --line-strong: #d4d4d8;   /* zinc-300, visible borders */
+
+  /* Brand accent — single calm blue (modern app standard) */
+  --accent: #2563eb;        /* blue-600 */
+  --accent-2: #1d4ed8;      /* blue-700, hover */
+  --accent-soft: #dbeafe;   /* blue-100, soft fill */
+  --accent-bg: #eff6ff;     /* blue-50, backgrounds */
+
+  /* Secondary — used very rarely (timing, rhythm cues) */
+  --warm: #d97706;          /* amber-600, used sparingly */
+  --warm-soft: #fef3c7;
+
+  /* Status */
+  --success: #059669;       /* emerald-600 */
+  --danger: #dc2626;        /* red-600 */
+  --danger-2: #b91c1c;
+
+  /* Effects — softer, more modern */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.08);
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+
+  /* Typography — sans-first, serif rare and small */
+  --serif: 'Fraunces', Georgia, serif;
+  --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+
+  /* Backwards-compat aliases */
+  --paper: var(--surface);
+  --paper-warm: var(--surface-2);
+  --rule: var(--line);
+  --accent-deep: var(--accent-2);
+  --gold: var(--warm);
+  --teal: var(--success);
+}
+
+/* Dark theme — flips surfaces and ink, keeps the same accent language */
+[data-theme="dark"] {
+  --bg: #101012;
+  --surface: #18181b;
+  --surface-2: #1f1f23;
+  --surface-3: #2a2a30;
+  --ink: #f4f4f5;
+  --ink-2: #a1a1aa;
+  --mute: #71717a;
+  --line: #27272a;
+  --line-strong: #3f3f46;
+  --accent: #3b82f6;
+  --accent-2: #60a5fa;
+  --accent-soft: #1e3a5f;
+  --accent-bg: #16233d;
+  --warm: #f59e0b;
+  --warm-soft: #3a2b0a;
+  --success: #10b981;
+  --danger: #ef4444;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+html { transition: background 0.2s; }
+
+/* Theme toggle */
+.theme-toggle {
+  width: 32px; height: 32px; border-radius: 50%;
+  border: 1px solid var(--line-strong); background: var(--surface);
+  font-size: 15px; line-height: 1; color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: all 0.15s;
+}
+.theme-toggle:hover { color: var(--accent); border-color: var(--accent); }
+
+/* Transport toggle buttons (loop / click) */
+.btn-ghost.toggle.on {
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-radius: var(--radius-sm);
+}
+
+/* Tonicization callouts in key detection */
+.tonicization-wrap { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.tonicization-item { font-family: var(--sans); font-size: 13px; color: var(--ink-2); padding: 4px 0; }
+.tonicization-item strong { color: var(--ink); font-weight: 600; }
+.tonicization-note { color: var(--mute); font-size: 12px; }
+
+/* Piano hint line */
+.piano-hint { font-family: var(--mono); font-size: 9px; color: rgba(160,160,170,0.55); letter-spacing: 0.1em; text-transform: uppercase; margin-top: 10px; text-align: center; }
+
+/* Library card editing, notes, relations, load-in-key */
+.lib-edit-field {
+  font-family: var(--sans); font-size: 12px; padding: 6px 8px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--ink); width: 100%;
+}
+.lib-card-notes {
+  font-family: var(--serif); font-style: italic; font-size: 12px;
+  color: var(--ink-2); line-height: 1.45; margin-top: 8px;
+  padding: 7px 9px; background: var(--surface-2);
+  border-left: 2px solid var(--warm); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.lib-card-relation {
+  font-family: var(--mono); font-size: 9.5px; color: var(--accent);
+  letter-spacing: 0.05em; margin-top: 7px; line-height: 1.5;
+}
+.lib-card-load {
+  display: flex; align-items: center; gap: 6px; margin-top: 10px;
+  padding-top: 8px; border-top: 1px dashed var(--line);
+  font-family: var(--mono); font-size: 10px; color: var(--mute);
+}
+.lib-card-load select {
+  font-family: var(--mono); font-size: 10px; padding: 3px 5px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--ink);
+}
+.lib-card-load button {
+  font-family: var(--mono); font-size: 10px; padding: 3px 9px;
+  border: 1px solid var(--accent); border-radius: var(--radius-sm);
+  background: transparent; color: var(--accent); margin-left: auto;
+}
+.lib-card-load button:hover { background: var(--accent-bg); }
+
+/* Library-sourced suggestions */
+.sugg-section-label {
+  font-family: var(--mono); font-size: 9px; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--mute); margin-bottom: 4px;
+}
+.sugg-item.from-library { border-left: 2px solid var(--warm); }
+.sugg-item.from-library .sugg-chord { color: var(--warm); }
+
+/* Unified piano head */
+.piano-head { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; flex-wrap: wrap; }
+.piano-modes { display: flex; gap: 6px; }
+.piano-head-hint { font-family: var(--mono); font-size: 9.5px; color: var(--mute); letter-spacing: 0.08em; }
+.piano-head-hint kbd {
+  font-size: 9px; padding: 1px 5px; border: 1px solid var(--line-strong);
+  border-bottom-width: 2px; border-radius: 3px; background: var(--surface-2); color: var(--ink-2);
+}
+.piano-loading {
+  font-family: var(--mono); font-size: 9px; color: var(--warm);
+  letter-spacing: 0.1em; text-transform: uppercase; margin-left: auto;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+/* Chord capture — piano input */
+.builder-modes { display: flex; gap: 6px; align-items: center; margin-bottom: 12px; }
+.builder-mode {
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em;
+  padding: 5px 16px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--mute);
+}
+.builder-mode.on { color: var(--accent); border-color: var(--accent); background: var(--accent-bg); }
+.builder-mode-hint { font-family: var(--mono); font-size: 9px; color: var(--mute); letter-spacing: 0.08em; margin-left: 8px; }
+
+.capture-kbd { border-radius: var(--radius-sm); overflow: hidden; }
+.key-w.cap, .key-b.cap { cursor: pointer; position: relative; }
+.key-w.cap-held { background: var(--accent) !important; }
+.key-b.cap-held { background: var(--accent-2) !important; }
+/* released, but remembered as the captured chord awaiting commit */
+.key-w.cap-sticky { background: var(--accent-soft) !important; }
+.key-b.cap-sticky { background: var(--accent-soft) !important; border: 1px solid var(--accent); }
+.cap-keyhint {
+  position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%);
+  font-family: var(--mono); font-size: 9px; color: rgba(0,0,0,0.45);
+  border: 1px solid rgba(0,0,0,0.2); border-radius: 3px; padding: 1px 4px;
+  pointer-events: none;
+}
+.cap-keyhint.dark { color: rgba(255,255,255,0.7); border-color: rgba(255,255,255,0.3); bottom: 5px; }
+.key-w.cap.cap-held .cap-keyhint { color: rgba(255,255,255,0.9); border-color: rgba(255,255,255,0.4); }
+
+.capture-status {
+  display: flex; align-items: center; gap: 14px; margin-top: 10px;
+  font-family: var(--mono); font-size: 10px; color: var(--mute); letter-spacing: 0.05em;
+}
+.capture-octave kbd {
+  font-size: 9px; padding: 1px 5px; border: 1px solid var(--line-strong);
+  border-bottom-width: 2px; border-radius: 3px; background: var(--surface-2); color: var(--ink-2);
+}
+.capture-notes { color: var(--ink-2); flex: 1; }
+.capture-voicing { font-family: var(--mono); font-size: 9.5px; color: var(--warm); letter-spacing: 0.06em; }
+
+.capture-candidates { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
+.capture-cand {
+  display: flex; align-items: baseline; gap: 12px; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  cursor: pointer; transition: all 0.12s; background: var(--surface);
+}
+.capture-cand:hover { border-color: var(--accent); background: var(--accent-bg); }
+.capture-cand.top { border-color: var(--accent); border-width: 1.5px; }
+.cand-name { font-family: var(--serif); font-size: 19px; font-weight: 600; color: var(--ink); }
+.cand-rn { font-family: var(--serif); font-style: italic; font-size: 14px; color: var(--accent); }
+.cand-detail { font-family: var(--mono); font-size: 9.5px; color: var(--mute); letter-spacing: 0.05em; }
+.cand-conf { font-family: var(--mono); font-size: 10px; color: var(--ink-2); margin-left: auto; }
+.cand-enter { font-family: var(--mono); font-size: 9px; color: var(--accent); letter-spacing: 0.06em; }
+
+/* Keyboard shortcut hints in footer */
+.kbd-hints { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+.kbd-hints span { font-family: var(--mono); font-size: 10px; color: var(--mute); letter-spacing: 0.04em; }
+.kbd-hints kbd {
+  font-family: var(--mono); font-size: 9px; padding: 2px 6px;
+  border: 1px solid var(--line-strong); border-bottom-width: 2px;
+  border-radius: 4px; background: var(--surface-2); color: var(--ink-2);
+  margin-right: 4px;
+}
+
+/* Example chips in the empty state */
+.example-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+.example-chip {
+  font-family: var(--sans); font-size: 12px; font-weight: 500;
+  padding: 7px 14px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--surface);
+  color: var(--ink-2); transition: all 0.12s;
+}
+.example-chip:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-bg); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-weight: 400; min-height: 100vh; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+body { background-image: none; }
+button { font-family: inherit; cursor: pointer; background: none; border: none; color: inherit; }
+select, input { font-family: inherit; color: inherit; }
+.app { max-width: 1280px; margin: 0 auto; padding: 36px 28px 80px; }
+
+/* Masthead */
+.masthead { padding-bottom: 24px; margin-bottom: 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; border-bottom: none; }
+.masthead-title { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; color: var(--ink); }
+.masthead-title .amp { color: var(--accent); font-weight: 600; }
+.masthead-sub { font-family: var(--sans); font-size: 13px; letter-spacing: 0; color: var(--mute); font-weight: 400; }
+
+/* Layout — 12-col grid */
+.grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 20px; }
+.col-full { grid-column: 1 / -1; }
+.col-left { grid-column: 1 / 8; }
+.col-right { grid-column: 8 / -1; }
+.col-half { grid-column: span 6; }
+.col-third { grid-column: span 4; }
+@media (max-width: 900px) {
+  .col-left, .col-right, .col-half, .col-third { grid-column: 1 / -1; }
+  .masthead-title { font-size: 26px; }
+  .app { padding: 20px 16px 60px; }
+}
+
+/* Panels — soft cards, no double-border, gentle shadow */
+.panel { border: 1px solid var(--line); background: var(--surface); position: relative; border-radius: var(--radius); box-shadow: var(--shadow-sm); overflow: hidden; }
+.panel::before { content: none; }
+.panel-head { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; background: var(--surface); color: var(--ink); gap: 10px; flex-wrap: wrap; }
+.panel-head h3 { font-family: var(--sans); font-size: 14px; font-weight: 600; text-transform: none; letter-spacing: -0.005em; color: var(--ink); display: inline-flex; align-items: center; gap: 4px; }
+.panel-head .sub { font-family: var(--sans); font-size: 13px; color: var(--mute); letter-spacing: 0; font-weight: 400; }
+.panel-body { padding: 18px 20px; }
+.panel-body.tight { padding: 12px 16px; }
+
+/* Piano */
+.piano-wrap { background: #1f1f23; padding: 18px 20px 14px; border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; box-shadow: var(--shadow-sm); }
+.piano-outer { position: relative; height: 160px; min-width: 600px; }
+.piano-whites { display: flex; height: 160px; position: relative; }
+.piano-blacks { position: absolute; top: 0; left: 0; right: 0; height: 100px; pointer-events: none; }
+.key-w {
+  flex: 1;
+  background: linear-gradient(to bottom, #fefefe 0%, #f0f0f2 85%, #d8d8dc 100%);
+  border-left: 1px solid #2a2a2e;
+  border-bottom: 1px solid #2a2a2e;
+  border-right: none;
+  border-top: 3px solid #1f1f23;
+  border-radius: 0 0 4px 4px;
+  height: 160px;
+  box-shadow: inset 0 -6px 8px rgba(0,0,0,0.05), inset 1px 0 0 rgba(255,255,255,0.7);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.05s;
+  user-select: none;
+}
+.key-w:last-child { border-right: 1px solid #2a2a2e; }
+.key-w:active { background: linear-gradient(to bottom, #e8e8ec 0%, #c8c8d0 100%); }
+.key-w.lit { background: linear-gradient(to bottom, #bfdbfe 0%, #2563eb 80%, #1d4ed8 100%); box-shadow: inset 0 -6px 10px rgba(0,0,0,0.2), 0 0 18px rgba(37,99,235,0.4); }
+.key-w.lit-alt { background: linear-gradient(to bottom, #fde68a 0%, #d97706 80%, #92400e 100%); }
+.key-b {
+  position: absolute;
+  background: linear-gradient(160deg, #2a2a2e 0%, #18181b 60%, #0a0a0c 100%);
+  border: 1px solid #000;
+  border-top: none;
+  border-radius: 0 0 4px 4px;
+  height: 100px;
+  width: calc(100% / 21 * 0.65);
+  top: 0;
+  z-index: 2;
+  pointer-events: all;
+  cursor: pointer;
+  box-shadow: inset 0 -3px 5px rgba(255,255,255,0.07), 2px 4px 6px rgba(0,0,0,0.5);
+  transition: background 0.05s;
+  user-select: none;
+}
+.key-b:active { background: linear-gradient(160deg, #1a1a1e 0%, #0a0a0c 100%); }
+.key-b.lit { background: linear-gradient(to bottom, #2563eb 0%, #1d4ed8 100%); box-shadow: 0 0 14px rgba(37,99,235,0.7), inset 0 -2px 4px rgba(0,0,0,0.3); }
+.key-b.lit-alt { background: linear-gradient(to bottom, #d97706 0%, #92400e 100%); }
+.key-label { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; font-family: var(--mono); font-size: 8px; color: rgba(160,160,170,0.6); pointer-events: none; letter-spacing: 0.03em; }
+.key-w.lit .key-label { color: rgba(255,255,255,0.95); font-weight: 600; font-size: 9px; }
+.key-b .key-label { bottom: 5px; color: rgba(180,180,190,0.5); font-size: 7px; }
+.key-b.lit .key-label { color: rgba(255,255,255,0.95); font-weight: 600; }
+
+/* Chord row + builder */
+.chord-track { display: flex; gap: 6px; flex-wrap: wrap; align-items: stretch; min-height: 92px; padding: 4px 2px; }
+.chord-cell { position: relative; min-width: 86px; padding: 14px 16px; border: 1px solid var(--line); background: var(--surface); font-family: var(--sans); cursor: pointer; transition: all 0.15s; display: flex; flex-direction: column; justify-content: center; border-radius: var(--radius-sm); }
+.chord-cell:hover { background: var(--surface-2); border-color: var(--line-strong); }
+.chord-cell.active { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.chord-cell.active .chord-roman { color: var(--accent-soft); }
+.chord-cell.active .chord-note { color: rgba(255,255,255,0.55); }
+.chord-name { font-family: var(--sans); font-size: 20px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; white-space: nowrap; }
+.chord-roman { font-family: var(--sans); font-size: 12px; color: var(--accent); margin-top: 6px; letter-spacing: 0; font-weight: 500; white-space: nowrap; }
+.chord-note { font-family: var(--mono); font-size: 10px; color: var(--mute); margin-top: 3px; letter-spacing: 0.02em; }
+.chord-remove { position: absolute; top: 4px; right: 6px; font-size: 16px; line-height: 1; color: var(--mute); opacity: 0; transition: opacity 0.15s; padding: 2px 4px; border-radius: 4px; }
+.chord-cell:hover .chord-remove { opacity: 0.7; }
+.chord-remove:hover { opacity: 1 !important; color: var(--danger); background: rgba(220, 38, 38, 0.08); }
+.chord-cell.active .chord-remove { color: rgba(255,255,255,0.7); }
+.chord-cell.active .chord-remove:hover { background: rgba(255,255,255,0.1); color: #fca5a5; }
+.chord-ghost { min-width: 86px; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); opacity: 0.4; display: flex; align-items: center; justify-content: center; color: var(--mute); font-family: var(--sans); font-size: 12px; }
+
+/* Tempo / time signature controls */
+.tempo-bar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--line); background: var(--surface-2); margin-bottom: 14px; flex-wrap: wrap; border-radius: var(--radius-sm); }
+.tempo-bar .tempo-label-main { font-family: var(--sans); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mute); font-weight: 600; }
+.tempo-bar.empty { background: transparent; border-style: dashed; border-color: var(--line-strong); cursor: pointer; }
+.tempo-bar.empty:hover { background: var(--surface-2); border-color: var(--accent); }
+.tempo-bar .empty-text { font-family: var(--sans); font-style: normal; font-size: 13px; color: var(--mute); }
+.tempo-bar .tempo-set { font-family: var(--sans); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--accent); padding: 5px 12px; border: 1px solid var(--accent); background: var(--surface); border-radius: var(--radius-sm); transition: all 0.15s; }
+.tempo-bar .tempo-set:hover { background: var(--accent); color: var(--surface); }
+.tempo-bar .tempo-clear { font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--mute); padding: 5px 10px; border: 1px solid var(--line); background: transparent; margin-left: auto; border-radius: var(--radius-sm); }
+.tempo-bar .tempo-clear:hover { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
+.tempo-field { padding: 6px 10px; font-family: var(--mono); font-size: 12px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--radius-sm); }
+.tempo-field:focus { outline: none; border-color: var(--accent); }
+.tempo-field.short { width: 70px; }
+.tempo-bar .reading { font-family: var(--sans); font-style: normal; font-size: 13px; color: var(--ink); }
+.tempo-bar .reading strong { font-style: normal; font-weight: 600; color: var(--accent); }
+
+/* Duration controls on chord cells */
+.chord-duration-bar {
+  position: absolute;
+  bottom: 0;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  background: var(--accent);
+  opacity: 0.5;
+  border-radius: 1px;
+}
+.chord-cell.short .chord-duration-bar { background: var(--warm); opacity: 0.7; }
+.chord-cell.long .chord-duration-bar { background: var(--accent); opacity: 0.7; }
+.chord-duration-label {
+  position: absolute;
+  top: 5px;
+  left: 8px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--mute);
+  letter-spacing: 0;
+  pointer-events: none;
+}
+.chord-cell.active .chord-duration-label { color: rgba(255,255,255,0.6); }
+.chord-cell.has-override .chord-duration-label { color: var(--warm); font-weight: 600; }
+.chord-cell.active.has-override .chord-duration-label { color: #f0c884; }
+
+/* Drag-to-reorder */
+.chord-cell { cursor: grab; }
+.chord-cell:active { cursor: grabbing; }
+.chord-cell.dragging { opacity: 0.4; }
+.chord-cell.drop-before { box-shadow: -3px 0 0 var(--accent); }
+.chord-cell.drop-after { box-shadow: 3px 0 0 var(--accent); }
+
+/* Insert-between gap (the small + buttons that appear between chords on hover) */
+.chord-track { position: relative; }
+.insert-gap {
+  width: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: width 0.1s, background 0.1s;
+}
+/* When something is being dragged, give all gaps a hit-area */
+.chord-track.dragging-active .insert-gap { width: 12px; }
+.insert-gap.drop-target { width: 14px; background: var(--accent); }
+.insert-gap .insert-btn {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  color: var(--mute);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.15s, transform 0.15s, background 0.15s;
+  position: absolute;
+  z-index: 5;
+}
+.insert-gap:hover .insert-btn { opacity: 1; transform: scale(1.15); }
+.insert-btn:hover { background: var(--accent); color: var(--paper); border-color: var(--accent); }
+
+/* Insert-at-position input (appears when + is clicked) */
+.insert-input-wrap {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 8px;
+  z-index: 20;
+  display: flex;
+  gap: 6px;
+  box-shadow: var(--shadow-lg);
+  border-radius: var(--radius-sm);
+}
+.insert-input-wrap::before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-bottom-color: var(--line);
+}
+.insert-input-wrap input {
+  width: 160px;
+  padding: 7px 10px;
+  font-family: var(--serif);
+  font-size: 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 4px;
+}
+.insert-input-wrap input:focus { outline: none; border-color: var(--accent); }
+.insert-input-wrap button {
+  padding: 6px 12px;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  background: var(--accent);
+  color: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+}
+.insert-input-wrap button.cancel { background: transparent; color: var(--mute); border-color: var(--line); }
+.insert-input-wrap button.cancel:hover { background: var(--surface-2); color: var(--ink); }
+
+/* Duration trigger button (only visible when timing info is enabled) */
+.chord-duration-trigger {
+  position: absolute;
+  top: 5px;
+  right: 26px;
+  font-family: var(--sans);
+  font-size: 11px;
+  color: var(--mute);
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  opacity: 0;
+  transition: all 0.15s;
+  letter-spacing: 0;
+  border-radius: 4px;
+}
+.chord-cell:hover .chord-duration-trigger { opacity: 0.7; }
+.chord-duration-trigger:hover { opacity: 1 !important; border-color: var(--line); background: var(--surface-2); color: var(--ink); }
+.chord-cell.active .chord-duration-trigger { color: rgba(255,255,255,0.6); }
+.chord-cell.active .chord-duration-trigger:hover { background: rgba(255,255,255,0.1); color: var(--surface); border-color: rgba(255,255,255,0.2); }
+
+/* Duration popover (when clicking a chord) */
+.duration-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 6px;
+  display: flex;
+  gap: 2px;
+  z-index: 10;
+  box-shadow: var(--shadow-lg);
+  border-radius: var(--radius-sm);
+}
+.duration-popover::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: var(--line);
+}
+.duration-btn {
+  padding: 6px 10px;
+  font-family: var(--sans);
+  font-size: 12px;
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid transparent;
+  letter-spacing: 0;
+  border-radius: 4px;
+  font-weight: 500;
+}
+.duration-btn:hover { background: var(--surface-2); border-color: var(--line); }
+.duration-btn.sel { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.duration-btn.clear { color: var(--mute); font-size: 11px; letter-spacing: 0; text-transform: none; }
+
+/* Builder controls — redesigned */
+.builder { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.builder-primary { display: flex; gap: 10px; align-items: stretch; margin-bottom: 8px; }
+.builder-primary .type-field-big {
+  flex: 1;
+  padding: 12px 16px;
+  font-family: var(--serif);
+  font-size: 18px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  letter-spacing: 0;
+  transition: all 0.15s;
+}
+.builder-primary .type-field-big::placeholder { font-style: normal; color: var(--mute); font-size: 15px; font-family: var(--sans); }
+.builder-primary .type-field-big:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.builder-primary .btn-add-text {
+  padding: 0 24px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: var(--radius-sm);
+  transition: all 0.15s;
+}
+.builder-primary .btn-add-text:hover { background: var(--accent-2); border-color: var(--accent-2); }
+.builder-primary .btn-add-text:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.builder-secondary { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.builder-secondary .label-text { font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--mute); }
+.builder-select {
+  padding: 8px 12px;
+  font-family: var(--sans);
+  font-size: 13px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  letter-spacing: 0;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: all 0.15s;
+}
+.builder-select:hover { border-color: var(--ink-2); }
+.builder-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.builder-select.root { min-width: 90px; }
+.builder-select.quality { min-width: 160px; }
+.builder-select.bass { min-width: 100px; }
+.builder-secondary .btn-add-pick {
+  padding: 8px 16px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  border-radius: var(--radius-sm);
+  transition: all 0.15s;
+}
+.builder-secondary .btn-add-pick:hover { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.builder-hint { font-family: var(--sans); font-size: 12px; color: var(--mute); margin-top: 6px; line-height: 1.5; display: none; }
+.builder-hint code { font-family: var(--mono); font-size: 11px; color: var(--accent); padding: 1px 6px; background: var(--accent-bg); border-radius: 3px; }
+.builder-error { color: var(--danger); font-family: var(--sans); font-size: 12px; margin-top: 6px; }
+
+.btn-primary { padding: 9px 18px; border: 1px solid var(--accent); background: var(--accent); color: var(--surface); font-family: var(--sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; border-radius: var(--radius-sm); transition: all 0.15s; }
+.btn-primary:hover { background: var(--accent-2); border-color: var(--accent-2); }
+.btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-ghost { padding: 9px 16px; border: 1px solid var(--line-strong); background: var(--surface); font-family: var(--sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink); border-radius: var(--radius-sm); transition: all 0.15s; }
+.btn-ghost:hover { background: var(--surface-2); border-color: var(--ink-2); }
+
+/* Progress bar */
+.progress-bar-wrap { height: 3px; background: var(--surface-3); position: relative; overflow: hidden; margin: 0; border-radius: 2px; }
+.progress-bar-fill { height: 100%; background: var(--accent); transition: width 0.1s linear; border-radius: 2px; }
+.playhead-chord { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--ink) !important; color: var(--paper) !important; }
+
+/* Transport */
+.transport { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.tempo-wrap { display: flex; align-items: center; gap: 8px; }
+.tempo-label { font-family: var(--sans); font-size: 12px; color: var(--mute); letter-spacing: 0; }
+.tempo-input { width: 56px; padding: 6px 8px; font-family: var(--mono); font-size: 13px; border: 1px solid var(--line-strong); background: var(--surface); text-align: center; border-radius: var(--radius-sm); }
+.tempo-input:focus { outline: none; border-color: var(--accent); }
+.feel-select { padding: 6px 10px; font-family: var(--sans); font-size: 12px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--radius-sm); }
+
+/* Key ambiguity */
+.ambig-wrap { font-family: var(--sans); font-size: 13px; }
+.ambig-primary { margin-bottom: 16px; }
+.ambig-primary .label { font-size: 11px; letter-spacing: 0; color: var(--mute); text-transform: none; margin-bottom: 8px; font-weight: 500; }
+.ambig-primary .key { font-family: var(--sans); font-size: 28px; font-weight: 600; font-style: normal; letter-spacing: -0.025em; color: var(--ink); }
+.ambig-list { display: flex; flex-direction: column; gap: 6px; }
+.ambig-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-left: 2px solid transparent; border-radius: 0 4px 4px 0; transition: all 0.15s; }
+.ambig-item.alive { border-left-color: var(--accent); background: var(--accent-bg); }
+.ambig-item.dead { opacity: 0.35; text-decoration: line-through; border-left-color: var(--line-strong); }
+.ambig-item.primary { border-left-color: var(--accent); background: var(--accent-bg); font-weight: 500; }
+.ambig-key { font-family: var(--serif); font-style: italic; flex: 1; font-size: 15px; color: var(--ink); }
+.ambig-score { font-size: 11px; color: var(--mute); letter-spacing: 0; }
+.ambig-why { font-family: var(--sans); font-style: normal; font-size: 12px; color: var(--mute); padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius-sm); margin-top: 14px; line-height: 1.5; }
+
+/* Voice leading */
+.vl-diagram { padding: 10px 4px; }
+.vl-row { display: flex; align-items: stretch; gap: 0; min-height: 180px; }
+.vl-chord-col { flex: 1; display: flex; flex-direction: column; align-items: center; position: relative; min-width: 0; }
+.vl-chord-name { font-family: var(--serif); font-size: 19px; font-weight: 500; margin-bottom: 12px; color: var(--ink); }
+.vl-notes { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 84px; }
+.vl-note { padding: 7px 10px; border: 1px solid var(--line); text-align: center; font-family: var(--mono); font-size: 12px; background: var(--surface); position: relative; border-radius: 4px; }
+.vl-note.root { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.vl-note.third { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.vl-note.fifth { background: var(--warm); color: var(--surface); border-color: var(--warm); }
+.vl-cost { font-family: var(--sans); font-size: 11px; color: var(--mute); margin-top: 12px; letter-spacing: 0; text-transform: none; }
+
+/* Chord inspector */
+.inspector { font-family: var(--sans); font-size: 13px; }
+.inspector-head { font-family: var(--sans); font-size: 32px; font-weight: 600; line-height: 1; margin-bottom: 6px; letter-spacing: -0.025em; color: var(--ink); }
+.inspector-meta { font-family: var(--sans); font-size: 12px; color: var(--mute); letter-spacing: 0; text-transform: none; margin-bottom: 18px; }
+.inspector-section { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 16px; }
+.inspector-section:first-child { border-top: none; padding-top: 0; margin-top: 0; }
+.inspector-label { font-size: 11px; letter-spacing: 0; text-transform: none; color: var(--mute); margin-bottom: 10px; font-weight: 500; }
+.role-list { display: flex; flex-direction: column; gap: 6px; }
+.role-item { display: flex; align-items: baseline; gap: 12px; padding: 5px 0; }
+.role-roman { font-family: var(--mono); font-size: 13px; font-weight: 500; min-width: 42px; color: var(--accent); }
+.role-key { font-family: var(--serif); font-style: italic; font-size: 15px; flex: 1; color: var(--ink); }
+.role-note { font-size: 11px; color: var(--mute); }
+
+/* Suggestions */
+.sugg-list { display: flex; flex-direction: column; gap: 0; }
+.sugg-item { padding: 12px 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 14px; cursor: pointer; transition: all 0.15s; }
+.sugg-item:hover { padding-left: 8px; background: var(--surface-2); border-radius: 4px; }
+.sugg-item:last-child { border-bottom: none; }
+.sugg-chord { font-family: var(--serif); font-size: 22px; font-weight: 500; min-width: 64px; color: var(--ink); }
+.sugg-meta { flex: 1; font-family: var(--sans); font-size: 12px; color: var(--mute); line-height: 1.5; }
+.sugg-meta strong { color: var(--accent); font-family: var(--mono); font-weight: 500; }
+.sugg-cost { font-family: var(--mono); font-size: 11px; color: var(--accent); letter-spacing: 0; }
+
+/* Circle of fifths */
+.circle-wrap { padding: 8px; display: flex; justify-content: center; }
+.circle-svg { max-width: 340px; width: 100%; }
+.circle-key { cursor: pointer; transition: all 0.2s; }
+.circle-key text { font-family: var(--serif); font-style: italic; font-size: 16px; fill: var(--ink); transition: all 0.2s; }
+.circle-key:hover text { fill: var(--accent); }
+.circle-key.current text { font-weight: 600; fill: var(--accent); font-size: 20px; }
+.circle-key.possible text { fill: var(--accent); opacity: 0.7; }
+.circle-key.dead text { fill: var(--mute); opacity: 0.3; }
+
+/* Transpose */
+.transpose-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.trans-btn { padding: 6px 12px; font-family: var(--sans); font-size: 12px; border: 1px solid var(--line-strong); background: var(--surface); letter-spacing: 0; border-radius: var(--radius-sm); color: var(--ink-2); transition: all 0.15s; }
+.trans-btn:hover { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+
+/* Footer note */
+.footer-note { text-align: center; font-family: var(--sans); font-size: 12px; color: var(--mute); letter-spacing: 0; text-transform: none; margin-top: 50px; padding-top: 24px; border-top: 1px solid var(--line); }
+
+/* Explanation prose */
+.prose { font-family: var(--sans); font-size: 14px; line-height: 1.6; color: var(--ink-2); }
+.prose em { color: var(--accent); font-style: normal; font-weight: 500; }
+.prose strong { font-weight: 600; color: var(--ink); }
+.dropcap::first-letter { font-family: var(--serif); font-weight: 500; font-size: 42px; line-height: 0.85; float: left; margin: 4px 8px 0 0; color: var(--accent); }
+
+/* Small bits */
+.pip { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 6px; }
+.tag { font-family: var(--mono); font-size: 10px; letter-spacing: 0; text-transform: none; padding: 2px 8px; border: 1px solid var(--line); color: var(--mute); border-radius: 10px; }
+.tag.borrow { border-color: var(--warm); color: var(--warm); }
+.tag.tritone { border-color: var(--accent); color: var(--accent); }
+.tag.diatonic { border-color: var(--accent); color: var(--accent); }
+.empty-state { padding: 36px 20px; text-align: center; font-family: var(--sans); font-style: normal; color: var(--mute); font-size: 14px; }
+
+/* ============================================================
+   LIBRARY — songs and templates
+   ============================================================ */
+.lib-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--line); margin-bottom: 18px; align-items: center; }
+.lib-tab { padding: 10px 16px; font-family: var(--sans); font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--mute); border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all 0.15s; font-weight: 500; }
+.lib-tab:hover { color: var(--ink); }
+.lib-tab.sel { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.lib-tab .count { display: inline-block; margin-left: 6px; padding: 1px 7px; background: var(--surface-2); border: 1px solid var(--line); font-size: 10px; color: var(--mute); border-radius: 10px; font-weight: 500; }
+.lib-tab.sel .count { background: var(--accent-bg); color: var(--accent); border-color: var(--accent-soft); }
+
+.lib-controls { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.lib-search { flex: 1; min-width: 200px; padding: 9px 12px; font-family: var(--sans); font-size: 13px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--radius-sm); transition: all 0.15s; }
+.lib-search:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.lib-sort { padding: 9px 12px; font-family: var(--sans); font-size: 13px; border: 1px solid var(--line-strong); background: var(--surface); letter-spacing: 0; text-transform: none; border-radius: var(--radius-sm); }
+
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.lib-card { border: 1px solid var(--line); background: var(--surface); padding: 16px 18px; cursor: pointer; transition: all 0.15s; position: relative; border-radius: var(--radius); border-left: 3px solid var(--line); }
+.lib-card:hover { background: var(--surface-2); transform: translateY(-1px); box-shadow: var(--shadow-md); }
+.lib-card.template { border-left-color: var(--accent); }
+.lib-card.song { border-left-color: var(--warm); }
+.lib-card-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; gap: 10px; }
+.lib-card-title { font-family: var(--serif); font-size: 19px; font-weight: 500; line-height: 1.2; letter-spacing: -0.01em; }
+.lib-card-title.italic { font-style: italic; }
+.lib-card-meta { font-family: var(--mono); font-size: 11px; color: var(--mute); letter-spacing: 0; text-transform: lowercase; white-space: nowrap; }
+.lib-card-roman { font-family: var(--mono); font-size: 13px; color: var(--accent); font-weight: 500; letter-spacing: 0; margin-bottom: 4px; word-break: break-word; }
+.lib-card-c { font-family: var(--serif); font-size: 14px; color: var(--ink-2); font-style: italic; word-break: break-word; }
+.lib-card-tag { display: inline-block; font-family: var(--sans); font-size: 11px; color: var(--mute); letter-spacing: 0; text-transform: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.lib-card-tag .pip-count { color: var(--accent); font-weight: 600; }
+.lib-card-actions { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; opacity: 0; transition: opacity 0.15s; }
+.lib-card:hover .lib-card-actions { opacity: 1; }
+.lib-card-action { padding: 4px 8px; font-family: var(--sans); font-size: 11px; letter-spacing: 0; border: 1px solid var(--line); background: var(--surface); color: var(--mute); border-radius: 4px; }
+.lib-card-action:hover { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.lib-card-action.danger:hover { background: var(--danger); border-color: var(--danger); }
+
+.lib-empty { padding: 50px 20px; text-align: center; font-family: var(--serif); font-style: italic; color: var(--mute); font-size: 15px; line-height: 1.6; }
+.lib-empty strong { color: var(--ink); font-style: normal; font-weight: 600; }
+
+/* Tooltip (i) — for replacing inline explainer text */
+.info-tip { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--surface-3); color: var(--mute); font-family: var(--sans); font-size: 11px; font-weight: 600; font-style: normal; cursor: help; transition: all 0.15s; border: none; position: relative; vertical-align: middle; margin-left: 4px; }
+.info-tip:hover { background: var(--accent); color: var(--surface); }
+.info-tip .tip-content { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: 280px; padding: 10px 12px; background: var(--ink); color: var(--surface); font-family: var(--sans); font-size: 12px; font-weight: 400; line-height: 1.5; letter-spacing: 0; text-align: left; border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0.15s; z-index: 50; pointer-events: none; }
+.info-tip .tip-content::after { content: ''; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: var(--ink); }
+.info-tip .tip-content code { font-family: var(--mono); font-size: 11px; color: var(--accent-soft); padding: 1px 5px; background: rgba(255,255,255,0.06); border-radius: 3px; }
+.info-tip:hover .tip-content, .info-tip:focus .tip-content { opacity: 1; visibility: visible; }
+.info-tip .tip-content strong { color: var(--accent-soft); font-weight: 600; }
+
+/* Save button — accent treatment */
+.save-controls { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+.btn-save { padding: 8px 14px; font-family: var(--sans); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; border: 1px solid var(--accent); color: var(--accent); background: var(--surface); border-radius: var(--radius-sm); transition: all 0.15s; }
+.btn-save:hover { background: var(--accent); color: var(--surface); }
+.btn-save:disabled { opacity: 0.4; cursor: not-allowed; border-color: var(--line); color: var(--mute); }
+.btn-save:disabled:hover { background: var(--surface); color: var(--mute); }
+
+/* Save modal */
+.modal-overlay { position: fixed; inset: 0; background: rgba(15, 23, 22, 0.45); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 20px; backdrop-filter: blur(4px); }
+.modal { background: var(--surface); border: 1px solid var(--line); max-width: 480px; width: 100%; box-shadow: var(--shadow-lg); border-radius: var(--radius-lg); overflow: hidden; }
+.modal-head { padding: 18px 22px; background: var(--surface); color: var(--ink); display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); }
+.modal-head h3 { font-family: var(--sans); font-size: 15px; letter-spacing: 0; text-transform: none; font-weight: 600; }
+.modal-close { color: var(--mute); font-size: 22px; line-height: 1; padding: 0 6px; transition: color 0.15s; }
+.modal-close:hover { color: var(--ink); }
+.modal-body { padding: 22px; }
+.modal-field { margin-bottom: 16px; }
+.modal-label { display: block; font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--mute); margin-bottom: 6px; font-weight: 500; }
+.modal-input { width: 100%; padding: 10px 12px; font-family: var(--sans); font-size: 14px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--radius-sm); transition: all 0.15s; }
+.modal-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.modal-preview { background: var(--surface-2); border: 1px solid var(--line); padding: 14px 16px; margin-bottom: 18px; border-radius: var(--radius-sm); }
+.modal-preview-roman { font-family: var(--mono); font-size: 14px; color: var(--accent); font-weight: 500; letter-spacing: 0; }
+.modal-preview-c { font-family: var(--serif); font-style: italic; font-size: 14px; color: var(--ink-2); margin-top: 4px; }
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; padding-top: 8px; }
+
+/* Export/import controls */
+.lib-utility { display: flex; gap: 8px; margin-left: auto; }
+.btn-utility { padding: 6px 12px; font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; border: 1px solid var(--line); background: var(--surface); color: var(--mute); border-radius: var(--radius-sm); transition: all 0.15s; }
+.btn-utility:hover { background: var(--surface-2); color: var(--ink); border-color: var(--line-strong); }
+
+/* Collapsible deep analysis */
+.deep-section { margin-top: 28px; }
+.deep-toggle { width: 100%; padding: 14px 18px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); font-family: var(--sans); font-size: 13px; letter-spacing: 0; text-transform: none; font-weight: 500; display: flex; justify-content: space-between; align-items: center; transition: all 0.15s; border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+.deep-toggle:hover { background: var(--surface-2); border-color: var(--line-strong); }
+.deep-toggle .arrow { font-size: 12px; transition: transform 0.2s; color: var(--mute); }
+.deep-toggle.open .arrow { transform: rotate(180deg); }
+.deep-content { margin-top: 16px; }
+
+/* Loaded-from-library indicator */
+.loaded-from { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background: var(--accent-bg); border: 1px solid var(--accent-soft); font-family: var(--sans); font-size: 11px; color: var(--accent); letter-spacing: 0; text-transform: none; margin-left: 10px; border-radius: 12px; font-weight: 500; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-type="module">
+const { useState, useEffect, useMemo, useRef, useCallback } = React;
+
+/* ============================================================
+   MUSIC THEORY ENGINE
+   ============================================================ */
+
+const SEMIS = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const FLAT_NAMES = { 'C#':'Db','D#':'Eb','F#':'Gb','G#':'Ab','A#':'Bb' };
+const DISPLAY = (n, preferFlat=false) => {
+  if (preferFlat && FLAT_NAMES[n]) return FLAT_NAMES[n].replace('b','♭');
+  return n.replace('#','♯').replace('b','♭');
+};
+const pc = (n) => {
+  const cleaned = n.replace('♯','#').replace('♭','b');
+  const map = { 'Db':1,'Eb':3,'Gb':6,'Ab':8,'Bb':10,'Cb':11,'Fb':4,
+                'C':0,'C#':1,'D':2,'D#':3,'E':4,'F':5,'F#':6,'G':7,'G#':8,'A':9,'A#':10,'B':11 };
+  return map[cleaned];
+};
+
+// Chord qualities: relative semitones from root
+const QUALITIES = {
+  // ----- triads -----
+  'maj':    { intervals: [0,4,7],         symbol: '',       name: 'major' },
+  'min':    { intervals: [0,3,7],         symbol: 'm',      name: 'minor' },
+  'dim':    { intervals: [0,3,6],         symbol: '°',      name: 'diminished' },
+  'aug':    { intervals: [0,4,8],         symbol: '+',      name: 'augmented' },
+  'sus2':   { intervals: [0,2,7],         symbol: 'sus2',   name: 'suspended 2' },
+  'sus4':   { intervals: [0,5,7],         symbol: 'sus4',   name: 'suspended 4' },
+  '5':      { intervals: [0,7],           symbol: '5',      name: 'power chord' },
+  // ----- 6ths -----
+  '6':      { intervals: [0,4,7,9],       symbol: '6',      name: 'major 6' },
+  'm6':     { intervals: [0,3,7,9],       symbol: 'm6',     name: 'minor 6' },
+  '6/9':    { intervals: [0,4,7,9,2],     symbol: '6/9',    name: 'six-nine' },
+  // ----- 7ths -----
+  '7':      { intervals: [0,4,7,10],      symbol: '7',      name: 'dominant 7' },
+  'maj7':   { intervals: [0,4,7,11],      symbol: 'maj7',   name: 'major 7' },
+  'min7':   { intervals: [0,3,7,10],      symbol: 'm7',     name: 'minor 7' },
+  'mMaj7':  { intervals: [0,3,7,11],      symbol: 'mMaj7',  name: 'minor-major 7' },
+  'm7b5':   { intervals: [0,3,6,10],      symbol: 'm7♭5',   name: 'half-diminished' },
+  'dim7':   { intervals: [0,3,6,9],       symbol: '°7',     name: 'diminished 7' },
+  '7sus4':  { intervals: [0,5,7,10],      symbol: '7sus4',  name: 'dominant 7 sus4' },
+  'aug7':   { intervals: [0,4,8,10],      symbol: '+7',     name: 'augmented 7' },
+  // ----- adds (no 7th) -----
+  'add9':   { intervals: [0,4,7,2],       symbol: 'add9',   name: 'add 9' },
+  'madd9':  { intervals: [0,3,7,2],       symbol: 'm(add9)',name: 'minor add 9' },
+  'add11':  { intervals: [0,4,7,5],       symbol: 'add11',  name: 'add 11' },
+  // ----- 9ths (with 7th implied) -----
+  '9':      { intervals: [0,4,7,10,2],    symbol: '9',      name: 'dominant 9' },
+  'maj9':   { intervals: [0,4,7,11,2],    symbol: 'maj9',   name: 'major 9' },
+  'm9':     { intervals: [0,3,7,10,2],    symbol: 'm9',     name: 'minor 9' },
+  '7b9':    { intervals: [0,4,7,10,1],    symbol: '7♭9',    name: 'dominant 7 ♭9' },
+  '7#9':    { intervals: [0,4,7,10,3],    symbol: '7♯9',    name: 'dominant 7 ♯9' },
+  '7b5':    { intervals: [0,4,6,10],      symbol: '7♭5',    name: 'dominant 7 ♭5' },
+  '7#5':    { intervals: [0,4,8,10],      symbol: '7♯5',    name: 'dominant 7 ♯5' },
+  // ----- 11ths -----
+  '11':     { intervals: [0,7,10,2,5],    symbol: '11',     name: 'dominant 11' },
+  'm11':    { intervals: [0,3,7,10,2,5],  symbol: 'm11',    name: 'minor 11' },
+  '7#11':   { intervals: [0,4,7,10,6],    symbol: '7♯11',   name: 'dominant 7 ♯11' },
+  // ----- 13ths -----
+  '13':     { intervals: [0,4,7,10,2,9],  symbol: '13',     name: 'dominant 13' },
+  'maj13':  { intervals: [0,4,7,11,2,9],  symbol: 'maj13',  name: 'major 13' },
+  'm13':    { intervals: [0,3,7,10,2,9],  symbol: 'm13',    name: 'minor 13' },
+};
+
+// Quality groups for the dropdown UI — keeps related qualities together
+const QUALITY_GROUPS = [
+  { label: 'triads',    keys: ['maj','min','dim','aug','sus2','sus4','5'] },
+  { label: '6ths',      keys: ['6','m6','6/9'] },
+  { label: '7ths',      keys: ['7','maj7','min7','mMaj7','m7b5','dim7','7sus4','aug7'] },
+  { label: 'adds',      keys: ['add9','madd9','add11'] },
+  { label: '9ths',      keys: ['9','maj9','m9','7b9','7#9','7b5','7#5'] },
+  { label: '11/13ths',  keys: ['11','m11','7#11','13','maj13','m13'] },
+];
+
+// Major scale — degree to semitones from root
+const MAJOR_SCALE = [0,2,4,5,7,9,11];
+const NATURAL_MINOR_SCALE = [0,2,3,5,7,8,10];
+
+// Key signatures: which letters/accidentals to prefer
+const ALL_MAJOR_KEYS = [
+  { tonic: 0,  flats: false, name: 'C' },
+  { tonic: 7,  flats: false, name: 'G' },
+  { tonic: 2,  flats: false, name: 'D' },
+  { tonic: 9,  flats: false, name: 'A' },
+  { tonic: 4,  flats: false, name: 'E' },
+  { tonic: 11, flats: false, name: 'B' },
+  { tonic: 6,  flats: true,  name: 'G♭' },
+  { tonic: 1,  flats: true,  name: 'D♭' },
+  { tonic: 8,  flats: true,  name: 'A♭' },
+  { tonic: 3,  flats: true,  name: 'E♭' },
+  { tonic: 10, flats: true,  name: 'B♭' },
+  { tonic: 5,  flats: true,  name: 'F' },
+];
+
+// All minor keys (natural minor)
+const ALL_MINOR_KEYS = ALL_MAJOR_KEYS.map(k => ({
+  tonic: (k.tonic + 9) % 12, // relative minor is 3 semitones down / 9 up
+  flats: k.flats,
+  name: noteAt(( k.tonic + 9) % 12, k.flats) + 'm',
+  mode: 'minor',
+}));
+
+function noteAt(semi, preferFlat=false) {
+  const sharp = SEMIS[semi];
+  if (preferFlat && FLAT_NAMES[sharp]) return FLAT_NAMES[sharp];
+  return sharp;
+}
+
+function keyScaleNotes(tonic, mode='major') {
+  const scale = mode === 'major' ? MAJOR_SCALE : NATURAL_MINOR_SCALE;
+  return scale.map(s => (tonic + s) % 12);
+}
+
+// Parse a chord string like "Am", "C#7", "Dbmaj7"
+// Map of quality aliases — every way someone might type a quality.
+// Order doesn't matter; we'll try by descending length (longest first) to avoid
+// "m" eating the "m" in "maj7", etc.
+const QUALITY_ALIASES = {
+  // triads
+  '': 'maj', 'maj': 'maj', 'M': 'maj', 'major': 'maj', 'Maj': 'maj',
+  'm': 'min', 'min': 'min', '-': 'min', 'minor': 'min',
+  'dim': 'dim', '°': 'dim', 'o': 'dim',
+  'aug': 'aug', '+': 'aug',
+  'sus2': 'sus2',
+  'sus4': 'sus4', 'sus': 'sus4',
+  '5': '5',
+  // 6
+  '6': '6',
+  'm6': 'm6', 'min6': 'm6', '-6': 'm6',
+  '6/9': '6/9', '69': '6/9', '6add9': '6/9',
+  // 7
+  '7': '7', 'dom7': '7',
+  'maj7': 'maj7', 'M7': 'maj7', 'Δ': 'maj7', 'Δ7': 'maj7', 'ma7': 'maj7',
+  'm7': 'min7', 'min7': 'min7', '-7': 'min7',
+  'mMaj7': 'mMaj7', 'mM7': 'mMaj7', 'minMaj7': 'mMaj7', 'm(maj7)': 'mMaj7',
+  'm7b5': 'm7b5', 'm7♭5': 'm7b5', 'ø': 'm7b5', 'ø7': 'm7b5', 'half-dim': 'm7b5',
+  'dim7': 'dim7', '°7': 'dim7', 'o7': 'dim7',
+  '7sus4': '7sus4', '7sus': '7sus4',
+  '+7': 'aug7', 'aug7': 'aug7', '7#5': '7#5', '7♯5': '7#5', '7+5': '7#5',
+  // adds (no 7th)
+  'add9': 'add9', 'add2': 'add9',
+  'm(add9)': 'madd9', 'madd9': 'madd9', 'min(add9)': 'madd9',
+  'add11': 'add11', 'add4': 'add11',
+  // 9
+  '9': '9',
+  'maj9': 'maj9', 'M9': 'maj9', 'Δ9': 'maj9',
+  'm9': 'm9', 'min9': 'm9', '-9': 'm9',
+  '7b9': '7b9', '7♭9': '7b9',
+  '7#9': '7#9', '7♯9': '7#9',
+  '7b5': '7b5', '7♭5': '7b5',
+  // 11/13
+  '11': '11',
+  'm11': 'm11', 'min11': 'm11',
+  '7#11': '7#11', '7♯11': '7#11',
+  '13': '13',
+  'maj13': 'maj13', 'M13': 'maj13',
+  'm13': 'm13', 'min13': 'm13',
+};
+
+// Parse a chord string. Handles:
+//   - root: A-G with optional # / ♯ / b / ♭
+//   - quality: any alias from QUALITY_ALIASES
+//   - parentheses: F(add9) → Fadd9, C(sus4) → Csus4 (parens stripped)
+//   - slash chord: D/F#  or  Eb/Bb  → bass note stored separately
+function parseChord(str) {
+  if (!str) return null;
+  let s = str.trim();
+  // Normalize unicode flat/sharp first
+  s = s.replace(/♯/g, '#').replace(/♭/g, 'b');
+  // Remove parens around extensions: F(add9) → Fadd9
+  s = s.replace(/\(/g, '').replace(/\)/g, '');
+
+  // Match root note + accidental
+  const rootMatch = s.match(/^([A-Ga-g])([#b]?)(.*)$/);
+  if (!rootMatch) return null;
+  const rootLetter = rootMatch[1].toUpperCase();
+  const rootAccidental = rootMatch[2] || '';
+  const rootStr = rootLetter + rootAccidental;
+  const rootPc = pc(rootStr);
+  if (rootPc === undefined) return null;
+
+  let rest = rootMatch[3];
+
+  // Detect slash chord — bass note appears AFTER the quality, separated by /.
+  // But "6/9" is a quality, not a slash — so we only treat / as a slash if what
+  // follows is a note (letter A-G), not a digit.
+  let bass = null;
+  let bassName = null;
+  // Find the LAST slash followed by a note letter
+  const slashMatch = rest.match(/^(.*)\/([A-Ga-g][#b]?)$/);
+  if (slashMatch) {
+    rest = slashMatch[1];
+    bassName = slashMatch[2][0].toUpperCase() + (slashMatch[2].slice(1) || '');
+    bass = pc(bassName);
+  }
+
+  // Now resolve quality from `rest`. Try longest aliases first.
+  rest = rest.trim();
+  let qual = null;
+  if (QUALITY_ALIASES[rest] !== undefined) {
+    qual = QUALITY_ALIASES[rest];
+  } else {
+    // try case variations
+    const lowered = rest.toLowerCase();
+    for (const alias of Object.keys(QUALITY_ALIASES)) {
+      if (alias.toLowerCase() === lowered) {
+        qual = QUALITY_ALIASES[alias];
+        break;
+      }
+    }
+  }
+  if (qual === null) return null;
+
+  return {
+    root: rootPc,
+    quality: qual,
+    rootName: rootStr,
+    ...(bass !== null && { bass, bassName }),
+  };
+}
+
+function buildChord(rootPc, quality) {
+  const q = QUALITIES[quality];
+  if (!q) return [rootPc]; // safety fallback
+  return q.intervals.map(i => (rootPc + i) % 12);
+}
+
+// Build chord notes including bass note (for playback / piano lighting)
+function buildChordWithBass(chord) {
+  const notes = buildChord(chord.root, chord.quality);
+  if (chord.bass !== undefined && chord.bass !== null && !notes.includes(chord.bass)) {
+    return [chord.bass, ...notes];
+  }
+  return notes;
+}
+
+// Which accidental should THIS chord use? The spelling you typed wins:
+// "Eb" stays E♭ and "D#" stays D♯ regardless of what key gets detected.
+// Chords without a typed spelling fall back to the key's preference.
+function chordAccidentalPref(chord, fallback=false) {
+  const typed = (chord.rootName || '') + (chord.bassName || '');
+  if (typed.includes('b')) return true;   // lowercase b = flat accidental
+  if (typed.includes('#')) return false;
+  return fallback;
+}
+
+function chordDisplayName(chord, preferFlat=false) {
+  const pf = chordAccidentalPref(chord, preferFlat);
+  const q = QUALITIES[chord.quality];
+  const rootStr = (chord.rootName || noteAt(chord.root, pf)).replace('#','♯').replace('b','♭');
+  let name = rootStr + (q ? q.symbol : '');
+  if (chord.bass !== undefined && chord.bass !== null) {
+    const bassStr = (chord.bassName || noteAt(chord.bass, pf)).replace('#','♯').replace('b','♭');
+    name += '/' + bassStr;
+  }
+  return name;
+}
+
+function chordNoteNames(chord, preferFlat=false) {
+  const pf = chordAccidentalPref(chord, preferFlat);
+  const q = QUALITIES[chord.quality];
+  const rootStr = chord.rootName || noteAt(chord.root, pf);
+  const letterIdx = LETTERS.indexOf(rootStr[0].toUpperCase());
+  const names = [];
+  if (q && letterIdx !== -1) {
+    // Spell every chord tone by interval above the root — the way notation works
+    for (const iv of q.intervals) {
+      const n = spellNote(letterIdx, chord.root, iv, chord.quality);
+      names.push(n !== null ? n : noteAt((chord.root + iv) % 12, pf).replace('#','♯').replace('b','♭'));
+    }
+  } else {
+    buildChord(chord.root, chord.quality).forEach(p =>
+      names.push(noteAt(p, pf).replace('#','♯').replace('b','♭')));
+  }
+  // Slash bass — honor typed spelling if present
+  if (chord.bass !== undefined && chord.bass !== null && !buildChord(chord.root, chord.quality).includes(chord.bass)) {
+    const bassStr = chord.bassName
+      ? chord.bassName.replace('#','♯').replace('b','♭')
+      : noteAt(chord.bass, pf).replace('#','♯').replace('b','♭');
+    names.unshift(bassStr);
+  }
+  return names;
+}
+
+/* ----- Interval-correct note spelling -----
+   Chords are stored as pitch classes (E♭ and D♯ are both 3), so spelling
+   is a display decision. Proper spelling follows letter intervals: a third
+   above G is some kind of B (B♭ in Gm), never any kind of A. */
+const LETTERS = ['C','D','E','F','G','A','B'];
+const LETTER_PCS = [0,2,4,5,7,9,11];
+
+// How many letter steps an interval spans. Defaults follow the common
+// chord-tone reading; exceptions handle altered tensions.
+function intervalLetterSteps(interval, quality) {
+  if (interval === 6 && quality.includes('#11')) return 3;                       // aug 4th
+  if (interval === 8 && (quality === 'aug' || quality === 'aug7' || quality === '7#5')) return 4; // aug 5th
+  if (interval === 3 && quality === '7#9') return 1;                             // aug 9th
+  if (interval === 9 && quality === 'dim7') return 6;                            // dim 7th
+  const DEFAULT = {0:0, 1:1, 2:1, 3:2, 4:2, 5:3, 6:4, 7:4, 8:5, 9:5, 10:6, 11:6};
+  return DEFAULT[interval];
+}
+
+function spellNote(rootLetterIdx, rootPc, interval, quality) {
+  const steps = intervalLetterSteps(interval, quality);
+  if (steps === undefined) return null;
+  const letterIdx = (rootLetterIdx + steps) % 7;
+  const targetPc = (rootPc + interval) % 12;
+  let delta = targetPc - LETTER_PCS[letterIdx];
+  if (delta > 6) delta -= 12;
+  if (delta < -6) delta += 12;
+  if (Math.abs(delta) > 2) return null; // absurd spelling — let caller fall back
+  const acc = delta === -2 ? '𝄫' : delta === -1 ? '♭' : delta === 1 ? '♯' : delta === 2 ? '𝄪' : '';
+  return LETTERS[letterIdx] + acc;
+}
+
+// Roman numeral of a chord in a given key
+function romanNumeral(chord, keyTonic, mode='major') {
+  const scaleNotes = keyScaleNotes(keyTonic, mode);
+  const interval = (chord.root - keyTonic + 12) % 12;
+  const degreeIdx = scaleNotes.indexOf(chord.root);
+
+  const majorDegrees = ['I','II','III','IV','V','VI','VII'];
+  const chromatic = { 1:'♭II', 3:'♭III', 6:'♭V', 8:'♭VI', 10:'♭VII' };
+
+  let base;
+  let isDiatonic = degreeIdx !== -1;
+  if (isDiatonic) {
+    base = majorDegrees[degreeIdx];
+  } else if (chromatic[interval]) {
+    base = chromatic[interval];
+  } else {
+    base = '?' + interval;
+  }
+
+  // Quality decoration — data-driven so every quality renders correctly.
+  // Minor-family chords are lowercase; suffix conveys the extension.
+  const q = chord.quality;
+  const MINOR_FAMILY = new Set(['min','min7','m6','madd9','m9','m11','m13','mMaj7','dim','dim7','m7b5']);
+  const RN_SUFFIX = {
+    'maj':'', 'min':'', 'dim':'°', 'aug':'+', 'sus2':'sus2', 'sus4':'sus4', '5':'5',
+    '6':'6', 'm6':'6', '6/9':'6/9',
+    '7':'7', 'maj7':'Δ', 'min7':'7', 'mMaj7':'Δ', 'm7b5':'ø7', 'dim7':'°7', '7sus4':'7sus4', 'aug7':'+7',
+    'add9':'add9', 'madd9':'add9', 'add11':'add11',
+    '9':'9', 'maj9':'Δ9', 'm9':'9', '7b9':'7♭9', '7#9':'7♯9', '7b5':'7♭5', '7#5':'7♯5',
+    '11':'11', 'm11':'11', '7#11':'7♯11',
+    '13':'13', 'maj13':'Δ13', 'm13':'13',
+  };
+  if (MINOR_FAMILY.has(q)) base = base.toLowerCase();
+  base += (RN_SUFFIX[q] !== undefined ? RN_SUFFIX[q] : '');
+
+  return base;
+}
+
+// Distance between two chords: minimum sum of voice motion (semitones)
+// For each note in chord A, find best match in chord B, sum semitone distances.
+function voiceLeadingCost(chordA, chordB) {
+  const pitchesA = buildChord(chordA.root, chordA.quality);
+  const pitchesB = buildChord(chordB.root, chordB.quality);
+  // For each pitch in A, find minimum semitone distance to any pitch in B (with octave wrap)
+  let totalCost = 0;
+  let voiceMoves = [];
+  for (const pA of pitchesA) {
+    let best = 12, bestTarget = pA;
+    for (const pB of pitchesB) {
+      let d = Math.abs(pB - pA);
+      if (d > 6) d = 12 - d;
+      if (d < best) { best = d; bestTarget = pB; }
+    }
+    totalCost += best;
+    voiceMoves.push({ from: pA, to: bestTarget, distance: best });
+  }
+  return { total: totalCost, moves: voiceMoves };
+}
+
+// Key ambiguity: which keys are still "alive" given the set of notes played?
+// A key is alive if all its chords so far are diatonic in that key.
+// We're lenient — allow secondary dominants (single borrowed chord) as "possible" but flag
+/* ----- Key detection: Krumhansl-Schmuckler + structural evidence -----
+   K-S (Krumhansl & Kessler 1982 probe-tone profiles) correlates the
+   duration-weighted pitch-class distribution against all 24 key profiles.
+   It's the literature-standard algorithm, but alone it scores ~75% and
+   knows nothing about ORDER — so cadences, opening and closing tonics
+   are layered on top as structural evidence. */
+const KS_MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const KS_MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+
+function pearson(x, y) {
+  const n = x.length;
+  const mx = x.reduce((a,b)=>a+b,0)/n, my = y.reduce((a,b)=>a+b,0)/n;
+  let num = 0, dx = 0, dy = 0;
+  for (let i = 0; i < n; i++) {
+    num += (x[i]-mx)*(y[i]-my);
+    dx += (x[i]-mx)**2;
+    dy += (y[i]-my)**2;
+  }
+  const den = Math.sqrt(dx*dy);
+  return den === 0 ? 0 : num/den;
+}
+
+// Duration-weighted pitch-class vector for a chord sequence
+function pcDistribution(chords, defaultBeats=null) {
+  const v = new Array(12).fill(0);
+  for (const c of chords) {
+    const w = effectiveBeats(c, defaultBeats) ?? 2;
+    buildChordWithBass(c).forEach(p => { v[p] += w; });
+  }
+  return v;
+}
+
+// K-S correlation for one candidate key
+function ksCorrelation(pcVector, tonic, mode) {
+  const profile = mode === 'major' ? KS_MAJOR : KS_MINOR;
+  const rotated = pcVector.map((_, i) => pcVector[mod12(i + tonic)]);
+  return pearson(rotated, profile);
+}
+
+function analyzeKeyAmbiguity(chords, defaultBeats=null) {
+  if (chords.length === 0) return { alive: [], primary: null };
+  const allNotesUsed = new Set();
+  chords.forEach(c => buildChord(c.root, c.quality).forEach(p => allNotesUsed.add(p)));
+  const pcVector = pcDistribution(chords, defaultBeats);
+
+  // Candidate keys: all major + all minor
+  const candidates = [];
+  for (const k of ALL_MAJOR_KEYS) {
+    const scale = new Set(keyScaleNotes(k.tonic, 'major'));
+    const outside = [...allNotesUsed].filter(n => !scale.has(n));
+    candidates.push({ ...k, mode: 'major', outside: outside.length, outsideNotes: outside });
+  }
+  for (const k of ALL_MINOR_KEYS) {
+    // Natural minor — but also allow raised 7th (harmonic minor) for the V chord
+    const harmonicMinorScale = new Set([...keyScaleNotes(k.tonic, 'minor'), (k.tonic + 11) % 12]);
+    const outside = [...allNotesUsed].filter(n => !harmonicMinorScale.has(n));
+    candidates.push({ ...k, mode: 'minor', outside: outside.length, outsideNotes: outside });
+  }
+
+  // Score: K-S correlation is the primary evidence; structure breaks ties
+  const scored = candidates.map(c => {
+    let score = ksCorrelation(pcVector, c.tonic, c.mode) * 100;
+    const first = chords[0];
+    if (mod12(first.root - c.tonic) === 0) {
+      if (c.mode === 'major' && qualityFamily(first.quality) === 'maj') score += 14;
+      if (c.mode === 'minor' && qualityFamily(first.quality) === 'min') score += 14;
+    }
+    const last = chords[chords.length - 1];
+    if (mod12(last.root - c.tonic) === 0) {
+      if (c.mode === 'major' && qualityFamily(last.quality) === 'maj') score += 10;
+      if (c.mode === 'minor' && qualityFamily(last.quality) === 'min') score += 10;
+    }
+    // Cadential motion: V → I (authentic) weighs more than IV → I (plagal)
+    for (let i = 0; i < chords.length - 1; i++) {
+      const chInt = mod12(chords[i].root - c.tonic);
+      const nextInt = mod12(chords[i+1].root - c.tonic);
+      if (chInt === 7 && nextInt === 0) score += 6;
+      if (chInt === 5 && nextInt === 0) score += 3;
+    }
+    return { ...c, score };
+  });
+
+  scored.sort((a,b) => b.score - a.score);
+  const alive = scored.filter(c => c.outside <= 1);
+  const primary = scored[0];
+  return { alive, primary, all: scored };
+}
+
+/* ----- Key journey: modulation detection -----
+   Sliding-window K-S (the standard approach for local key context).
+   A modulation is reported only when a new key wins decisively and
+   sustains — a single chromatic chord won't trigger it. */
+function keyJourney(chords, defaultBeats=null, windowSize=4, margin=12) {
+  if (chords.length < windowSize + 2) return [];
+  const wins = [];
+  for (let i = 0; i + windowSize <= chords.length; i++) {
+    wins.push(analyzeKeyAmbiguity(chords.slice(i, i + windowSize), defaultBeats).all);
+  }
+  // Hysteresis: the established key holds through ambiguous transition
+  // windows; a modulation is only declared when a challenger wins by a
+  // clear margin. This is the smoothing the sliding-window approach needs.
+  let cur = wins[0][0];
+  const segments = [{ tonic: cur.tonic, mode: cur.mode, name: cur.name, startIdx: 0, endIdx: windowSize - 1 }];
+  for (let i = 1; i < wins.length; i++) {
+    const best = wins[i][0];
+    const curInWin = wins[i].find(k => k.tonic === cur.tonic && k.mode === cur.mode);
+    const curScore = curInWin ? curInWin.score : -Infinity;
+    if ((best.tonic !== cur.tonic || best.mode !== cur.mode) && best.score - curScore > margin) {
+      cur = best;
+      segments.push({ tonic: cur.tonic, mode: cur.mode, name: cur.name, startIdx: i, endIdx: i + windowSize - 1 });
+    } else {
+      segments[segments.length - 1].endIdx = i + windowSize - 1;
+    }
+  }
+  return segments.length >= 2 ? segments : [];
+}
+
+/* ----- Harmonic function classification ----- */
+function chordHarmonicFunction(chord, tonic, mode='major') {
+  const deg = mod12(chord.root - tonic);
+  const fam = qualityFamily(chord.quality);
+  if (mode === 'major') {
+    if (deg === 0 || (deg === 9 && fam === 'min') || (deg === 4 && fam === 'min')) return 'tonic';
+    if (deg === 5 || (deg === 2 && fam === 'min')) return 'subdominant';
+    if (deg === 7 || (deg === 11 && fam === 'dim')) return 'dominant';
+  } else {
+    if (deg === 0 || (deg === 3 && fam === 'maj')) return 'tonic';
+    if (deg === 5 || (deg === 2 && fam === 'dim') || (deg === 8 && fam === 'maj')) return 'subdominant';
+    if (deg === 7 || (deg === 11 && fam === 'dim') || (deg === 10 && fam === 'maj')) return 'dominant';
+  }
+  return 'chromatic';
+}
+
+// Path of least resistance — suggest next chords
+function suggestNextChords(currentChord, keyTonic, mode='major', count=5) {
+  if (!currentChord) return [];
+  const scaleNotes = keyScaleNotes(keyTonic, mode);
+  const suggestions = [];
+
+  // Diatonic chord qualities for major key: I ii iii IV V vi vii°
+  const majorDiatonic = [
+    { degree: 0, quality: 'maj',  rn: 'I' },
+    { degree: 1, quality: 'min',  rn: 'ii' },
+    { degree: 2, quality: 'min',  rn: 'iii' },
+    { degree: 3, quality: 'maj',  rn: 'IV' },
+    { degree: 4, quality: 'maj',  rn: 'V' },
+    { degree: 5, quality: 'min',  rn: 'vi' },
+    { degree: 6, quality: 'dim',  rn: 'vii°' },
+  ];
+  const minorDiatonic = [
+    { degree: 0, quality: 'min',  rn: 'i' },
+    { degree: 1, quality: 'dim',  rn: 'ii°' },
+    { degree: 2, quality: 'maj',  rn: '♭III' },
+    { degree: 3, quality: 'min',  rn: 'iv' },
+    { degree: 4, quality: 'maj',  rn: 'V' }, // raised 7 for dominant
+    { degree: 5, quality: 'maj',  rn: '♭VI' },
+    { degree: 6, quality: 'maj',  rn: '♭VII' },
+  ];
+  const diatonic = mode === 'major' ? majorDiatonic : minorDiatonic;
+
+  for (const d of diatonic) {
+    const rootPc = scaleNotes[d.degree];
+    const testChord = { root: rootPc, quality: d.quality };
+    if (testChord.root === currentChord.root && testChord.quality === currentChord.quality) continue;
+    const cost = voiceLeadingCost(currentChord, testChord);
+    suggestions.push({
+      chord: testChord,
+      cost: cost.total,
+      rn: d.rn,
+      type: 'diatonic',
+      why: `${d.rn} in the current key — diatonic and familiar.`
+    });
+  }
+
+  // Secondary dominants — V of each diatonic chord
+  for (const d of diatonic) {
+    if (d.quality === 'dim') continue;
+    const targetRoot = scaleNotes[d.degree];
+    const vRoot = (targetRoot + 7) % 12;
+    const testChord = { root: vRoot, quality: '7' };
+    const cost = voiceLeadingCost(currentChord, testChord);
+    suggestions.push({
+      chord: testChord,
+      cost: cost.total + 2, // small penalty for non-diatonic
+      rn: `V7/${d.rn}`,
+      type: 'secondary',
+      why: `Secondary dominant — sets up ${d.rn} as a temporary target.`
+    });
+  }
+
+  // Tritone sub of V
+  const vRoot = (keyTonic + 7) % 12;
+  const tritoneSub = { root: (vRoot + 6) % 12, quality: '7' };
+  const tsCost = voiceLeadingCost(currentChord, tritoneSub);
+  suggestions.push({
+    chord: tritoneSub,
+    cost: tsCost.total + 3,
+    rn: '♭II7',
+    type: 'tritone',
+    why: 'Tritone substitution of the V — resolves by half step to tonic.'
+  });
+
+  // Modal mixture — chords borrowed from the parallel key.
+  // In major these darken; in minor they brighten. Standard vocabulary.
+  const mixture = mode === 'major' ? [
+    { root: mod12(keyTonic + 5),  quality: 'min', rn: 'iv',   why: 'Borrowed iv from the parallel minor — the classic darkening move before returning home.' },
+    { root: mod12(keyTonic + 8),  quality: 'maj', rn: '♭VI',  why: 'Borrowed ♭VI from the parallel minor — lands like a soft surprise, common in film and Beatles harmony.' },
+    { root: mod12(keyTonic + 10), quality: 'maj', rn: '♭VII', why: 'Borrowed ♭VII — the rock/Mixolydian move, sidesteps the leading tone entirely.' },
+    { root: mod12(keyTonic + 3),  quality: 'maj', rn: '♭III', why: 'Borrowed ♭III from the parallel minor — chromatic mediant color.' },
+    { root: mod12(keyTonic + 10), quality: '7',   rn: '♭VII7', why: 'The backdoor dominant — resolves up a whole step to I instead of down a fifth. Jazz staple.' },
+  ] : [
+    { root: mod12(keyTonic + 5),  quality: 'maj', rn: 'IV',  why: 'Major IV borrowed from Dorian — brightens the minor landscape (think Santana, Miles).' },
+    { root: mod12(keyTonic),      quality: 'maj', rn: 'I',   why: 'The Picardy third — ending a minor passage on the parallel major tonic.' },
+  ];
+  for (const m of mixture) {
+    const testChord = { root: m.root, quality: m.quality };
+    if (testChord.root === currentChord.root && testChord.quality === currentChord.quality) continue;
+    const cost = voiceLeadingCost(currentChord, testChord);
+    suggestions.push({ chord: testChord, cost: cost.total + 3, rn: m.rn, type: 'borrowed', why: m.why });
+  }
+
+  // Neapolitan — ♭II major, classically in first inversion, aiming at V
+  const neapolitan = { root: mod12(keyTonic + 1), quality: 'maj', bass: mod12(keyTonic + 5) };
+  suggestions.push({
+    chord: neapolitan,
+    cost: voiceLeadingCost(currentChord, neapolitan).total + 4,
+    rn: '♭II⁶',
+    type: 'neapolitan',
+    why: 'The Neapolitan sixth — a ♭II in first inversion, classically driving toward V. Chopin territory.'
+  });
+
+  // Secondary leading-tone: vii°7 of V — chromatic pull into the dominant
+  const ltOfV = { root: mod12(keyTonic + 6), quality: 'dim7' };
+  suggestions.push({
+    chord: ltOfV,
+    cost: voiceLeadingCost(currentChord, ltOfV).total + 4,
+    rn: 'vii°7/V',
+    type: 'leading-tone',
+    why: 'Diminished seventh a half step below V — every voice pulls chromatically into the dominant.'
+  });
+
+  suggestions.sort((a,b) => a.cost - b.cost);
+  // Dedupe by chord identity
+  const seen = new Set();
+  const deduped = suggestions.filter(s => {
+    const id = s.chord.root + '-' + s.chord.quality;
+    if (seen.has(id)) return false;
+    seen.add(id); return true;
+  });
+  return deduped.slice(0, count);
+}
+
+// Describe how a chord relates to a given key
+function chordInKey(chord, keyTonic, mode='major') {
+  const rn = romanNumeral(chord, keyTonic, mode);
+  const scaleNotes = new Set(keyScaleNotes(keyTonic, mode));
+  const chordNotes = buildChord(chord.root, chord.quality);
+  const outside = chordNotes.filter(n => !scaleNotes.has(n));
+  return { rn, outsideCount: outside.length, isDiatonic: outside.length === 0 };
+}
+
+// All the roles this chord can play — in which keys is it the I, ii, IV, V, vi etc
+function chordRoles(chord) {
+  const roles = [];
+  for (const k of ALL_MAJOR_KEYS) {
+    const info = chordInKey(chord, k.tonic, 'major');
+    if (info.isDiatonic) {
+      roles.push({ key: k.name + ' major', keyTonic: k.tonic, mode: 'major', rn: info.rn, flats: k.flats });
+    }
+  }
+  for (const k of ALL_MINOR_KEYS) {
+    const info = chordInKey(chord, k.tonic, 'minor');
+    if (info.isDiatonic) {
+      roles.push({ key: k.name.replace('m',' minor'), keyTonic: k.tonic, mode: 'minor', rn: info.rn, flats: k.flats });
+    }
+  }
+  return roles;
+}
+
+/* ----- Instrument: real sampled piano -----
+   Salamander Grand Piano samples (the standard Tone.js sample set),
+   loaded from CDN. Notes decay naturally like a real piano — a held
+   key rings out and dies, it doesn't drone forever. If the samples
+   can't load (offline), a synth fallback keeps the app working. */
+let piano = null;          // Tone.Sampler once loaded
+let pianoReady = false;
+let fallbackSynth = null;  // used until/unless samples arrive
+let clickSynth = null;
+
+async function initAudio() {
+  if (fallbackSynth) return;
+  await Tone.start();
+  fallbackSynth = new Tone.PolySynth(Tone.Synth, {
+    oscillator: { type: 'triangle' },
+    envelope: { attack: 0.02, decay: 0.1, sustain: 0.3, release: 1.2 }
+  }).toDestination();
+  fallbackSynth.volume.value = -10;
+  clickSynth = new Tone.Synth({
+    oscillator: { type: 'square' },
+    envelope: { attack: 0.001, decay: 0.04, sustain: 0, release: 0.04 }
+  }).toDestination();
+  clickSynth.volume.value = -20;
+
+  // Salamander piano — sampled every third semitone, Tone fills the rest
+  const notes = [];
+  for (let oct = 1; oct <= 7; oct++) notes.push('A' + oct, 'C' + oct, 'D#' + oct, 'F#' + oct);
+  notes.push('A0', 'C8');
+  const urls = {};
+  notes.forEach(n => { urls[n] = n.replace('#', 's') + '.mp3'; });
+  try {
+    piano = new Tone.Sampler({
+      urls,
+      baseUrl: 'https://tonejs.github.io/audio/salamander/',
+      release: 1,
+      onload: () => { pianoReady = true; window.dispatchEvent(new Event('piano-ready')); }
+    }).toDestination();
+    piano.volume.value = -4;
+  } catch (e) {
+    console.warn('sampler failed, staying on synth', e);
+  }
+}
+
+function instrument() { return (pianoReady && piano) ? piano : fallbackSynth; }
+
+// Play a single note (clickable piano) — decays naturally
+async function playNote(noteName, duration='2n') {
+  await initAudio();
+  instrument().triggerAttackRelease(noteName, duration);
+}
+
+// Held notes for chord capture. On a real piano a held key still
+// decays — the Sampler does this inherently. As a safety net, held
+// notes are force-released after 12s so nothing rings forever even
+// on the synth fallback.
+const heldTimers = {};
+async function attackNote(noteName) {
+  await initAudio();
+  instrument().triggerAttack(noteName);
+  clearTimeout(heldTimers[noteName]);
+  heldTimers[noteName] = setTimeout(() => releaseNote(noteName), 12000);
+}
+function releaseNote(noteName) {
+  clearTimeout(heldTimers[noteName]);
+  const inst = instrument();
+  if (inst) inst.triggerRelease(noteName);
+}
+function releaseNotes(noteNames) { noteNames.forEach(releaseNote); }
+
+function chordToToneNotes(chord, octave=4) {
+  const pitches = buildChord(chord.root, chord.quality);
+  const stack = (rootOct) => {
+    const out = [];
+    let prevPc = pitches[0];
+    let currOct = rootOct;
+    out.push(SEMIS[pitches[0]] + rootOct);
+    for (let i = 1; i < pitches.length; i++) {
+      if (pitches[i] < prevPc) currOct++;
+      out.push(SEMIS[pitches[i]] + currOct);
+      prevPc = pitches[i];
+    }
+    return { out, topOct: currOct, topPc: prevPc };
+  };
+  // Wide voicings (13ths on high roots) can climb past B5 — shift the whole
+  // chord down an octave so it stays inside the visible keyboard (C3–B5).
+  let { out: notes, topOct, topPc } = stack(octave);
+  const topMidi = topPc + (topOct + 1) * 12;
+  let rootOct = octave;
+  if (topMidi > 83 && octave > 3) {
+    rootOct = octave - 1;
+    notes = stack(rootOct).out;
+  }
+  // Slash chord: add bass note an octave below the root
+  if (chord.bass !== undefined && chord.bass !== null) {
+    notes.push(SEMIS[chord.bass] + (rootOct - 1));
+  }
+  return notes;
+}
+
+async function playChord(chord, duration='1n') {
+  await initAudio();
+  instrument().triggerAttackRelease(chordToToneNotes(chord), duration);
+}
+
+// Schedule a progression on the Transport.
+// options: { loop, metronome, timeSignature, onStep(i), onDone() }
+// Returns total duration in seconds. UI updates ride the Transport via
+// Tone.Draw so they stay in sync on every loop pass.
+async function playProgression(chords, bpm=80, defaultBeats=null, options={}) {
+  await initAudio();
+  Tone.Transport.stop();
+  Tone.Transport.cancel();
+  Tone.Transport.bpm.value = bpm;
+  const { loop=false, metronome=false, timeSignature=null, onStep=null, onDone=null } = options;
+  const oneBeatSec = 60 / bpm;
+  const fallback = 2; // no timing info → every chord = 2 beats
+  let cursor = 0;
+  const offsets = [];
+  for (const ch of chords) {
+    const beats = (ch.beats !== undefined && ch.beats !== null)
+      ? ch.beats
+      : (defaultBeats !== null && defaultBeats !== undefined ? defaultBeats : fallback);
+    offsets.push({ start: cursor, dur: beats * oneBeatSec });
+    cursor += beats * oneBeatSec;
+  }
+  const total = cursor;
+
+  chords.forEach((ch, i) => {
+    const notes = chordToToneNotes(ch);
+    const { start, dur } = offsets[i];
+    Tone.Transport.schedule((time) => {
+      instrument().triggerAttackRelease(notes, dur * 0.9, time);
+      if (onStep) Tone.Draw.schedule(() => onStep(i), time);
+    }, start);
+  });
+
+  if (metronome) {
+    const beatsPerBar = timeSignature ? (parseInt(timeSignature, 10) || 4) : 4;
+    const nBeats = Math.round(total / oneBeatSec);
+    for (let b = 0; b < nBeats; b++) {
+      const accent = b % beatsPerBar === 0;
+      Tone.Transport.schedule((time) => {
+        clickSynth.triggerAttackRelease(accent ? 'C6' : 'G5', '32n', time, accent ? 0.9 : 0.5);
+      }, b * oneBeatSec);
+    }
+  }
+
+  if (loop) {
+    Tone.Transport.loop = true;
+    Tone.Transport.loopStart = 0;
+    Tone.Transport.loopEnd = total;
+  } else {
+    Tone.Transport.loop = false;
+    Tone.Transport.schedule((time) => {
+      if (onDone) Tone.Draw.schedule(() => onDone(), time);
+    }, total - 0.01);
+  }
+  Tone.Transport.start();
+  return total;
+}
+
+function stopPlayback() {
+  Tone.Transport.stop();
+  Tone.Transport.cancel();
+  Tone.Transport.loop = false;
+  if (fallbackSynth) fallbackSynth.releaseAll();
+  if (piano && pianoReady) piano.releaseAll();
+}
+
+/* ============================================================
+   MIDI EXPORT — minimal standard MIDI file (format 0) writer
+   ============================================================ */
+
+function noteNameToMidi(name) {
+  // e.g. "C#4" → 61. Names come from chordToToneNotes (sharps only).
+  const m = name.match(/^([A-G]#?)(-?\d+)$/);
+  if (!m) return null;
+  return SEMIS.indexOf(m[1]) + (parseInt(m[2], 10) + 1) * 12;
+}
+
+function vlq(n) {
+  // variable-length quantity encoding
+  const bytes = [n & 0x7f];
+  n >>= 7;
+  while (n > 0) { bytes.unshift((n & 0x7f) | 0x80); n >>= 7; }
+  return bytes;
+}
+
+function exportMIDI(chords, bpm, defaultBeats, filename='harmonic-compass') {
+  const TPQ = 480; // ticks per quarter note
+  const fallback = 2;
+  const events = []; // { tick, data: [status, ...] }
+  let tick = 0;
+  for (const ch of chords) {
+    const beats = effectiveBeats(ch, defaultBeats) ?? fallback;
+    const durTicks = Math.round(beats * TPQ);
+    const notes = chordToToneNotes(ch).map(noteNameToMidi).filter(n => n !== null);
+    notes.forEach(n => events.push({ tick, data: [0x90, n, 80] }));
+    notes.forEach(n => events.push({ tick: tick + durTicks, data: [0x80, n, 0] }));
+    tick += durTicks;
+  }
+  events.sort((a, b) => a.tick - b.tick || a.data[0] - b.data[0]); // note-offs before note-ons at same tick
+
+  const track = [];
+  // tempo meta event: microseconds per quarter
+  const uspq = Math.round(60000000 / bpm);
+  track.push(0x00, 0xff, 0x51, 0x03, (uspq >> 16) & 0xff, (uspq >> 8) & 0xff, uspq & 0xff);
+  let lastTick = 0;
+  for (const e of events) {
+    track.push(...vlq(e.tick - lastTick), ...e.data);
+    lastTick = e.tick;
+  }
+  track.push(0x00, 0xff, 0x2f, 0x00); // end of track
+
+  const be16 = (n) => [(n >> 8) & 0xff, n & 0xff];
+  const be32 = (n) => [(n >> 24) & 0xff, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+  const bytes = [
+    0x4d, 0x54, 0x68, 0x64, ...be32(6), ...be16(0), ...be16(1), ...be16(TPQ), // MThd
+    0x4d, 0x54, 0x72, 0x6b, ...be32(track.length), ...track,                  // MTrk
+  ];
+  const blob = new Blob([new Uint8Array(bytes)], { type: 'audio/midi' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${filename}.mid`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ============================================================
+   TEMPO HELPERS
+   ============================================================ */
+
+// Effective beats for a chord. Returns null if no timing info exists.
+function effectiveBeats(chord, defaultBeats) {
+  if (chord.beats !== undefined && chord.beats !== null) return chord.beats;
+  if (defaultBeats !== undefined && defaultBeats !== null) return defaultBeats;
+  return null;
+}
+
+// Has timing info? True if either the progression has a default OR any chord has explicit beats.
+function hasTimingInfo(chords, defaultBeats) {
+  if (defaultBeats !== undefined && defaultBeats !== null) return true;
+  return chords.some(c => c.beats !== undefined && c.beats !== null);
+}
+
+// Convert a progression with absolute beats into a relative-duration template.
+// The default-beats becomes 1.0; other beats become proportional.
+// Returns array of { ...chord, duration } where duration is relative.
+function toRelativeDurations(chords, defaultBeats) {
+  if (!hasTimingInfo(chords, defaultBeats)) {
+    // No timing info — every chord gets duration 1
+    return chords.map(c => ({ ...c, duration: 1 }));
+  }
+  // If we have explicit beats anywhere, normalize against the default (or median)
+  const unit = defaultBeats || (() => {
+    const explicit = chords.map(c => c.beats).filter(b => b !== undefined && b !== null);
+    if (explicit.length === 0) return 1;
+    explicit.sort((a,b) => a-b);
+    return explicit[Math.floor(explicit.length/2)];
+  })();
+  return chords.map(c => {
+    const b = effectiveBeats(c, defaultBeats);
+    return { ...c, duration: b !== null ? b / unit : 1 };
+  });
+}
+
+/* ============================================================
+   LIBRARY — storage, templates, matching
+   ============================================================ */
+
+// Generate a stable string key for a chord (root pc + quality)
+function chordKey(chord) {
+  return chord.root + ':' + chord.quality;
+}
+
+// Generate a stable signature for a progression — used to match templates
+// across different keys. We normalize to root=0 (i.e., to C).
+function progressionSignature(chords, keyTonic) {
+  return chords.map(c => {
+    const interval = (c.root - keyTonic + 12) % 12;
+    let sig = interval + ':' + c.quality;
+    if (c.bass !== undefined && c.bass !== null) {
+      sig += '/' + ((c.bass - keyTonic + 12) % 12);
+    }
+    return sig;
+  }).join(' → ');
+}
+
+// Transpose a progression so its key tonic is C (pc 0).
+// Returns chords in the key of C, preserving qualities and slash basses.
+function transposeToC(chords, keyTonic) {
+  return chords.map(c => {
+    const out = {
+      root: (c.root - keyTonic + 12) % 12,
+      quality: c.quality,
+    };
+    if (c.bass !== undefined && c.bass !== null) {
+      out.bass = (c.bass - keyTonic + 12) % 12;
+    }
+    return out;
+  });
+}
+
+// Roman numeral template for a progression
+function romanTemplate(chords, keyTonic, mode='major') {
+  return chords.map(c => romanNumeral(c, keyTonic, mode));
+}
+
+// C-key display string for a progression (transposed to C)
+function cVersionDisplay(chords, keyTonic, preferFlat=false) {
+  const transposed = transposeToC(chords, keyTonic);
+  return transposed.map(c => chordDisplayName(c, preferFlat)).join(' – ');
+}
+
+// Roman template as a single display string
+function romanTemplateDisplay(chords, keyTonic, mode='major') {
+  return romanTemplate(chords, keyTonic, mode).join(' – ');
+}
+
+// Detect tonicizations within a progression: a non-diatonic chord that resolves
+// down a fifth to its target. e.g. D7 → G in C major = V7/V → V.
+function detectTonicizations(chords, keyTonic, mode='major') {
+  const scale = new Set(keyScaleNotes(keyTonic, mode));
+  const tonics = [];
+  for (let i = 0; i < chords.length - 1; i++) {
+    const cur = chords[i];
+    const next = chords[i+1];
+    const curNotes = buildChord(cur.root, cur.quality);
+    const isOutside = curNotes.some(n => !scale.has(n));
+    const interval = (next.root - cur.root + 12) % 12;
+    if (isOutside && interval === 5) { // resolves down a fifth
+      tonics.push({ index: i, target: romanNumeral(next, keyTonic, mode) });
+    }
+  }
+  return tonics;
+}
+
+/* ============================================================
+   HARMONIC KNOWLEDGE CORE
+   The single source of truth for progression understanding.
+   Every other part of the app — library, suggestions, input —
+   calls into this section rather than owning its own logic.
+
+   Three layers of "sameness", strictest to loosest:
+     L1 exact   — same degrees, same full qualities (Dm7 = Dm7 only)
+     L2 family  — same degrees, same chord families (Dm7 ≈ Dm ≈ Dm9)
+     L3 root    — same root motion, any qualities
+   ============================================================ */
+
+// Which family does a quality belong to? Extensions are color; the
+// family is the harmonic identity. Dm, Dm7, Dm9, Dm11 are all "min".
+const QUALITY_FAMILY = {
+  // major-third chords — sevenths and tensions are color, not identity,
+  // so Dm–G–C and Dm7–G7–Cmaj7 land on the same family signature
+  maj:'maj', maj7:'maj', maj9:'maj', maj13:'maj', '6':'maj', '6/9':'maj',
+  add9:'maj', add11:'maj', '5':'maj',
+  '7':'maj', '9':'maj', '11':'maj', '13':'maj', '7b9':'maj', '7#9':'maj',
+  '7b5':'maj', '7#5':'maj', '7#11':'maj', aug7:'maj',
+  min:'min', min7:'min', m6:'min', m9:'min', m11:'min', m13:'min',
+  madd9:'min', mMaj7:'min',
+  dim:'dim', dim7:'dim', m7b5:'dim',
+  aug:'aug',
+  sus2:'sus', sus4:'sus', '7sus4':'sus',
+};
+function qualityFamily(q) { return QUALITY_FAMILY[q] || 'maj'; }
+
+// Modular pitch-class arithmetic (pc() above parses note NAMES — different job)
+const mod12 = (n) => ((n % 12) + 12) % 12;
+
+// Normalize chords into key-independent degree tokens
+function toDegreeTokens(chords, tonic) {
+  return chords.map(c => ({
+    deg: mod12(c.root - tonic),
+    fam: qualityFamily(c.quality),
+    quality: c.quality,
+  }));
+}
+const tokKey = t => t.deg + ':' + t.fam;
+
+// Layered signatures. L1 is the existing progressionSignature.
+function signatureFamily(chords, tonic) {
+  return toDegreeTokens(chords, tonic).map(tokKey).join(' ');
+}
+function signatureRoot(chords, tonic) {
+  return chords.map(c => mod12(c.root - tonic)).join(' ');
+}
+
+/* ----- Corpus: the library learns from what you save -----
+   Rebuilt from all saved songs. Counts which chord follows which
+   (bigrams) and which chord follows which PAIR (trigrams), in
+   key-independent degree:family space, remembering which songs
+   provided each piece of evidence and which exact qualities
+   (colors) were used. */
+function buildCorpus(songs) {
+  const corpus = { bigrams: {}, trigrams: {}, openings: {}, songCount: songs.length };
+  const record = (table, from, to, song) => {
+    if (!table[from]) table[from] = {};
+    if (!table[from][to.key]) table[from][to.key] = { count: 0, songs: {}, qualities: {} };
+    const cell = table[from][to.key];
+    cell.count++;
+    cell.songs[song.title] = true;
+    cell.qualities[to.quality] = (cell.qualities[to.quality] || 0) + 1;
+  };
+  for (const song of songs) {
+    if (!song.chords || song.originalKey === undefined) continue;
+    const toks = toDegreeTokens(song.chords, song.originalKey);
+    if (toks.length === 0) continue;
+    const t0 = tokKey(toks[0]);
+    if (!corpus.openings[t0]) corpus.openings[t0] = { count: 0, songs: {} };
+    corpus.openings[t0].count++;
+    corpus.openings[t0].songs[song.title] = true;
+    for (let i = 0; i < toks.length - 1; i++) {
+      const to = { key: tokKey(toks[i+1]), quality: toks[i+1].quality };
+      record(corpus.bigrams, tokKey(toks[i]), to, song);
+      if (i >= 1) {
+        record(corpus.trigrams, tokKey(toks[i-1]) + '|' + tokKey(toks[i]), to, song);
+      }
+    }
+  }
+  return corpus;
+}
+
+// What does YOUR library say comes next? Trigram context (last two
+// chords) is checked first — it's more specific — then bigram.
+// Returns ranked candidates with the evidence behind each.
+function corpusSuggest(progression, tonic, corpus, max=5) {
+  if (!corpus || progression.length === 0) return [];
+  const toks = toDegreeTokens(progression, tonic);
+  const last = tokKey(toks[toks.length - 1]);
+  const results = {};
+  const harvest = (cells, via) => {
+    if (!cells) return;
+    for (const [toKey, cell] of Object.entries(cells)) {
+      if (!results[toKey] || via === 'trigram') {
+        // pick the most common exact quality (color) seen in your songs
+        const bestQuality = Object.entries(cell.qualities).sort((a,b)=>b[1]-a[1])[0][0];
+        const [deg] = toKey.split(':');
+        results[toKey] = {
+          chord: { root: mod12(tonic + parseInt(deg, 10)), quality: bestQuality },
+          count: cell.count,
+          songs: Object.keys(cell.songs),
+          via,
+        };
+      }
+    }
+  };
+  if (toks.length >= 2) {
+    const prev = tokKey(toks[toks.length - 2]);
+    harvest(corpus.trigrams[prev + '|' + last], 'trigram');
+  }
+  harvest(corpus.bigrams[last], 'bigram');
+  return Object.values(results)
+    .sort((a, b) => (b.via === 'trigram') - (a.via === 'trigram') || b.count - a.count)
+    .slice(0, max);
+}
+
+/* ----- Chord identification: notes in, names out -----
+   The foundation for keyboard input: play/click notes, get the chord.
+   Handles inversions (bass decides C6 vs Am7 on the same four notes),
+   partial voicings (shells, arpeggios in progress), and added color.
+   Returns ranked candidates with confidence and what's missing/extra. */
+function identifyChord(pitchClasses, bassPc = null) {
+  const input = [...new Set(pitchClasses.map(p => mod12(p)))];
+  if (input.length === 0) return [];
+  const inputSet = new Set(input);
+  const results = [];
+
+  for (const root of input) {
+    for (const [qName, q] of Object.entries(QUALITIES)) {
+      const chordPcs = q.intervals.map(iv => mod12(root + iv));
+      const chordSet = new Set(chordPcs);
+      const missing = chordPcs.filter(p => !inputSet.has(p));
+      const extra = input.filter(p => !chordSet.has(p));
+
+      // Guide tones: the 3rd (or sus tone) and 7th define the quality.
+      const third = q.intervals.find(iv => iv === 3 || iv === 4);
+      const hasThird = third === undefined || inputSet.has(mod12(root + third));
+      const seventh = q.intervals.find(iv => iv === 10 || iv === 11);
+      const hasSeventh = seventh === undefined || inputSet.has(mod12(root + seventh));
+
+      let confidence;
+      if (missing.length === 0 && extra.length === 0) {
+        confidence = 1.0;                                   // exact
+      } else if (missing.length === 0 && extra.length > 0) {
+        confidence = Math.max(0.3, 0.75 - extra.length * 0.15); // chord + color notes
+      } else if (extra.length === 0 && hasThird && hasSeventh) {
+        // subset with the guide tones present (shell voicing / arpeggio so far)
+        const coverage = (chordPcs.length - missing.length) / chordPcs.length;
+        confidence = 0.5 + coverage * 0.35;
+      } else {
+        continue; // wrong guide tones or notes that contradict — not a candidate
+      }
+
+      // The bass note breaks ties: C–E–G–A is C6 with C in the bass, Am7 with A.
+      let bass = null, inversion = null;
+      if (bassPc !== null) {
+        const b = mod12(bassPc);
+        if (b === root) {
+          confidence += 0.15; // root position — the natural reading
+        } else if (chordSet.has(b)) {
+          bass = b;
+          const iv = mod12(b - root);
+          inversion = iv === 3 || iv === 4 ? '1st inversion'
+                    : iv === 7 ? '2nd inversion'
+                    : iv === 10 || iv === 11 ? '3rd inversion' : 'inversion';
+          confidence += 0.05;
+        } else {
+          bass = b; // non-chord bass — slash chord
+          confidence -= 0.05;
+        }
+      }
+      // Occam: simpler qualities win ties (a triad over an add11 reading)
+      confidence -= q.intervals.length * 0.01;
+
+      const chord = { root, quality: qName };
+      if (bass !== null) chord.bass = bass;
+      results.push({ chord, confidence: Math.round(confidence * 100) / 100, inversion, missing, extra });
+    }
+  }
+  results.sort((a, b) => b.confidence - a.confidence);
+  // Dedupe identical chord identities, keep best
+  const seen = new Set();
+  return results.filter(r => {
+    const k = r.chord.root + ':' + r.chord.quality + ':' + (r.chord.bass ?? '');
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  }).slice(0, 6);
+}
+
+/* ----- Template relations -----
+   How saved templates connect to each other:
+     variant — same family shape, different colors (Dm7–G7–C vs Dm–G–C)
+     opens   — this template is the opening of a longer one
+     extends — this template begins with a shorter one */
+function templateRelations(templates) {
+  const info = templates.map(t => ({
+    id: t.id,
+    toks: toDegreeTokens(t.cChords || [], 0).map(tokKey),
+    exact: t.signature,
+    mode: t.mode,
+    label: (t.romanTemplate || []).join('–'),
+  }));
+  const rel = {};
+  const get = (id) => rel[id] || (rel[id] = { variants: [], opens: [], extendsFrom: [] });
+  for (let i = 0; i < info.length; i++) {
+    for (let j = 0; j < info.length; j++) {
+      if (i === j) continue;
+      const a = info[i], b = info[j];
+      if (a.mode !== b.mode) continue;
+      const famA = a.toks.join(' '), famB = b.toks.join(' ');
+      if (famA === famB && a.exact !== b.exact && i < j) {
+        get(a.id).variants.push({ id: b.id, label: b.label });
+        get(b.id).variants.push({ id: a.id, label: a.label });
+      } else if (a.toks.length < b.toks.length &&
+                 b.toks.slice(0, a.toks.length).join(' ') === famA) {
+        get(a.id).opens.push({ id: b.id, label: b.label });
+        get(b.id).extendsFrom.push({ id: a.id, label: a.label });
+      }
+    }
+  }
+  return rel;
+}
+
+// Songs that share a shape at the family layer (connects Dm7–G7–Cmaj7
+// to Dm–G–C even though their exact signatures differ)
+function relatedSongs(songs) {
+  const byFam = {};
+  for (const s of songs) {
+    if (!s.chords || s.originalKey === undefined) continue;
+    const fam = s.mode + '|' + signatureFamily(s.chords, s.originalKey);
+    (byFam[fam] = byFam[fam] || []).push({ id: s.id, title: s.title });
+  }
+  const rel = {};
+  for (const group of Object.values(byFam)) {
+    if (group.length < 2) continue;
+    for (const s of group) {
+      rel[s.id] = group.filter(o => o.id !== s.id);
+    }
+  }
+  return rel;
+}
+
+
+
+const HAS_STORAGE = typeof window !== 'undefined' && window.storage;
+
+async function libSave(key, value) {
+  if (!HAS_STORAGE) {
+    // fallback to in-memory only
+    console.warn('window.storage unavailable — changes will not persist');
+    return null;
+  }
+  try {
+    return await window.storage.set(key, JSON.stringify(value));
+  } catch (e) {
+    console.error('save failed', key, e);
+    return null;
+  }
+}
+
+async function libGet(key) {
+  if (!HAS_STORAGE) return null;
+  try {
+    const result = await window.storage.get(key);
+    return result ? JSON.parse(result.value) : null;
+  } catch (e) {
+    return null; // key doesn't exist
+  }
+}
+
+async function libDelete(key) {
+  if (!HAS_STORAGE) return null;
+  try {
+    return await window.storage.delete(key);
+  } catch (e) {
+    return null;
+  }
+}
+
+async function libList(prefix) {
+  if (!HAS_STORAGE) return [];
+  try {
+    const result = await window.storage.list(prefix);
+    return result?.keys || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+// Load all songs and templates
+async function loadLibrary() {
+  const [songKeys, templateKeys] = await Promise.all([
+    libList('song:'),
+    libList('template:'),
+  ]);
+  const songs = await Promise.all(songKeys.map(k => libGet(k)));
+  const templates = await Promise.all(templateKeys.map(k => libGet(k)));
+  return {
+    songs: songs.filter(Boolean).sort((a,b) => (b.createdAt||0) - (a.createdAt||0)),
+    templates: templates.filter(Boolean).sort((a,b) => (b.songCount||1) - (a.songCount||1)),
+  };
+}
+
+function makeId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+// Save a song. Also auto-extracts/updates the matching template.
+async function saveSong({ title, artist, originalKey, mode, chords, label, notes, timeSignature, defaultBeats }) {
+  const id = makeId();
+  const signature = progressionSignature(chords, originalKey);
+  const song = {
+    id,
+    type: 'song',
+    title: title || 'Untitled',
+    artist: artist || '',
+    label: label || '',
+    notes: notes || '',
+    originalKey,
+    originalKeyName: noteAt(originalKey, false),
+    mode,
+    chords, // chords retain their per-chord `beats` field
+    timeSignature: timeSignature || null,
+    defaultBeats: defaultBeats !== undefined ? defaultBeats : null,
+    signature,
+    romanTemplate: romanTemplate(chords, originalKey, mode),
+    cChords: transposeToC(chords, originalKey),
+    relativeDurations: toRelativeDurations(chords, defaultBeats).map(c => c.duration),
+    createdAt: Date.now(),
+  };
+  await libSave('song:' + id, song);
+  // Also upsert the template (with relative durations)
+  await upsertTemplate({ chords, originalKey, mode, songId: id, songTitle: song.title, defaultBeats });
+  return song;
+}
+
+// Find or create a template for a given progression signature (now includes relative duration pattern)
+async function upsertTemplate({ chords, originalKey, mode, songId, songTitle, defaultBeats }) {
+  const signature = progressionSignature(chords, originalKey);
+  const relDurs = toRelativeDurations(chords, defaultBeats).map(c => c.duration);
+  // Templates match by chord signature only — not by duration. So a template can have
+  // multiple "rhythm variants" attached. For now we pick the most common rhythm.
+  const existingKeys = await libList('template:');
+  for (const k of existingKeys) {
+    const t = await libGet(k);
+    if (t && t.signature === signature && t.mode === mode) {
+      const sourceSongs = t.sourceSongs || [];
+      if (songId && !sourceSongs.find(s => s.songId === songId)) {
+        sourceSongs.push({ songId, songTitle, relativeDurations: relDurs });
+      }
+      const updated = {
+        ...t,
+        sourceSongs,
+        songCount: sourceSongs.length,
+        updatedAt: Date.now(),
+      };
+      await libSave(k, updated);
+      return updated;
+    }
+  }
+  const id = makeId();
+  const template = {
+    id,
+    type: 'template',
+    signature,
+    mode,
+    cChords: transposeToC(chords, originalKey),
+    romanTemplate: romanTemplate(chords, originalKey, mode),
+    relativeDurations: relDurs,
+    sourceSongs: songId ? [{ songId, songTitle, relativeDurations: relDurs }] : [],
+    songCount: songId ? 1 : 0,
+    createdAt: Date.now(),
+  };
+  await libSave('template:' + id, template);
+  return template;
+}
+
+async function saveTemplateOnly({ chords, originalKey, mode, defaultBeats }) {
+  return upsertTemplate({ chords, originalKey, mode, defaultBeats });
+}
+
+// Remove a song's references from all templates (used before re-linking
+// on update, and on delete — no more dangling sources)
+async function detachSongFromTemplates(songId) {
+  const keys = await libList('template:');
+  for (const k of keys) {
+    const t = await libGet(k);
+    if (t && (t.sourceSongs || []).some(s => s.songId === songId)) {
+      const sourceSongs = t.sourceSongs.filter(s => s.songId !== songId);
+      await libSave(k, { ...t, sourceSongs, songCount: sourceSongs.length, updatedAt: Date.now() });
+    }
+  }
+}
+
+// Update a saved song in place. If the chords or key changed, all derived
+// understanding (signature, roman template, C-version, template links)
+// is recomputed — nothing goes stale.
+async function updateSong(id, patch) {
+  const existing = await libGet('song:' + id);
+  if (!existing) return null;
+  const merged = { ...existing, ...patch, id, type: 'song', updatedAt: Date.now() };
+  const harmonicChange = patch.chords !== undefined ||
+    patch.originalKey !== undefined || patch.mode !== undefined ||
+    patch.defaultBeats !== undefined;
+  if (harmonicChange) {
+    merged.signature = progressionSignature(merged.chords, merged.originalKey);
+    merged.romanTemplate = romanTemplate(merged.chords, merged.originalKey, merged.mode);
+    merged.cChords = transposeToC(merged.chords, merged.originalKey);
+    merged.relativeDurations = toRelativeDurations(merged.chords, merged.defaultBeats).map(c => c.duration);
+    merged.originalKeyName = noteAt(merged.originalKey, false);
+    await detachSongFromTemplates(id);
+    await libSave('song:' + id, merged);
+    await upsertTemplate({
+      chords: merged.chords, originalKey: merged.originalKey, mode: merged.mode,
+      songId: id, songTitle: merged.title, defaultBeats: merged.defaultBeats,
+    });
+  } else {
+    await libSave('song:' + id, merged);
+    if (patch.title !== undefined) {
+      // keep template evidence labels in sync with renames
+      const keys = await libList('template:');
+      for (const k of keys) {
+        const t = await libGet(k);
+        if (t && (t.sourceSongs || []).some(s => s.songId === id)) {
+          const sourceSongs = t.sourceSongs.map(s => s.songId === id ? { ...s, songTitle: merged.title } : s);
+          await libSave(k, { ...t, sourceSongs });
+        }
+      }
+    }
+  }
+  return merged;
+}
+
+// Update template metadata (name, notes) in place
+async function updateTemplate(id, patch) {
+  const existing = await libGet('template:' + id);
+  if (!existing) return null;
+  const merged = { ...existing, ...patch, id, type: 'template', updatedAt: Date.now() };
+  await libSave('template:' + id, merged);
+  return merged;
+}
+
+async function deleteSong(id) {
+  await detachSongFromTemplates(id);
+  return libDelete('song:' + id);
+}
+
+async function deleteTemplate(id) {
+  return libDelete('template:' + id);
+}
+
+// Export entire library to JSON
+async function exportLibrary() {
+  const lib = await loadLibrary();
+  const blob = new Blob([JSON.stringify(lib, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `harmonic-compass-library-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function importLibrary(file) {
+  const text = await file.text();
+  const data = JSON.parse(text);
+  if (data.songs) {
+    for (const s of data.songs) {
+      if (s.id) await libSave('song:' + s.id, s);
+    }
+  }
+  if (data.templates) {
+    for (const t of data.templates) {
+      if (t.id) await libSave('template:' + t.id, t);
+    }
+  }
+}
+
+/* ============================================================
+   REACT COMPONENTS
+   ============================================================ */
+
+/* ============================================================
+   THE PIANO — one instrument, two jobs.
+   display mode: shows the exact voicing of the selected/playing
+     chord; clicking a key plays it (notes decay naturally).
+   play mode: the capture surface — computer keyboard becomes the
+     piano (DAW-standard mapping), notes toggle + hold, the engine
+     names what you're holding live, Enter commits to progression.
+
+      W E   T Y U   O P        <- black keys
+     A S D F G H J K L ;       <- white keys
+     Z / X = shift mapped octave
+
+   Dimensions follow real piano proportions where the screen
+   allows: black keys 58% the width of white (13.7mm / 23.5mm),
+   62% of their length.
+   ============================================================ */
+const CAPTURE_KEYMAP = {
+  'a': 0, 'w': 1, 's': 2, 'e': 3, 'd': 4, 'f': 5, 't': 6,
+  'g': 7, 'y': 8, 'h': 9, 'u': 10, 'j': 11,
+  'k': 12, 'o': 13, 'l': 14, 'p': 15, ';': 16,
+};
+const CAPTURE_KEYLABEL = {};
+Object.entries(CAPTURE_KEYMAP).forEach(([k, v]) => { CAPTURE_KEYLABEL[v] = k.toUpperCase(); });
+function midiToName(m) { return SEMIS[mod12(m)] + (Math.floor(m / 12) - 1); }
+
+const PIANO_LOW = 48;  // C3
+const PIANO_HIGH = 83; // B5
+
+function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
+  // The piano is always live -- an always-on instrument, not a mode you
+  // switch into. Keyboard keys behave like physical piano keys:
+  //   key down  -> note sounds, key lights, note joins the chord-in-progress
+  //   key up    -> note stops sounding; the LIGHT stays on if this was part
+  //                of a real chord (2+ notes together), because that's the
+  //                captured chord waiting for you to commit it. A lone note
+  //                you tap and release just goes dark -- nothing to name.
+  // Pressing a fresh note after a full release starts a new capture.
+  const [keysDown, setKeysDown] = useState(() => new Set());
+  const [captured, setCaptured] = useState([]); // sticky midis of the last chord played
+  const [buildMode, setBuildMode] = useState(false); // latching: notes toggle on/off, span anything
+  const [samplesReady, setSamplesReady] = useState(false);
+  const [octaveBase, setOctaveBase] = useState(60); // C4 under the A key
+  const keysDownRef = useRef(keysDown);
+  const capturedRef = useRef(captured);
+  const mouseNoteRef = useRef(null);
+
+  useEffect(() => {
+    const ready = () => setSamplesReady(true);
+    window.addEventListener('piano-ready', ready);
+    return () => window.removeEventListener('piano-ready', ready);
+  }, []);
+
+  // Refs are the source of truth inside handlers — key events can arrive
+  // faster than React re-renders, and two releases in the same frame must
+  // each see the other's effect.
+  const buildModeRef = useRef(buildMode);
+  buildModeRef.current = buildMode;
+
+  const noteDown = (midi) => {
+    if (buildModeRef.current) {
+      // BUILD: latching. Each press toggles the note — build a voicing
+      // note by note across any span; nothing releases until you say so.
+      const cap = capturedRef.current;
+      let nextCap;
+      if (cap.includes(midi)) {
+        nextCap = cap.filter(m => m !== midi);
+        releaseNote(midiToName(midi));
+      } else {
+        nextCap = [...cap, midi];
+        attackNote(midiToName(midi)); // sounds, then decays naturally
+      }
+      capturedRef.current = nextCap;
+      setCaptured(nextCap);
+      return;
+    }
+    // LIVE: physical — down sounds, up releases
+    if (keysDownRef.current.has(midi)) return; // already down (key-repeat)
+    const wasIdle = keysDownRef.current.size === 0;
+    const nextDown = new Set(keysDownRef.current);
+    nextDown.add(midi);
+    keysDownRef.current = nextDown;
+    setKeysDown(nextDown);
+    attackNote(midiToName(midi));
+    const base = wasIdle ? [] : capturedRef.current;
+    const nextCap = base.includes(midi) ? base : [...base, midi];
+    capturedRef.current = nextCap;
+    setCaptured(nextCap);
+  };
+  const noteUp = (midi) => {
+    if (buildModeRef.current) return; // build mode: releases mean nothing
+    if (!keysDownRef.current.has(midi)) return;
+    releaseNote(midiToName(midi));
+    const nextDown = new Set(keysDownRef.current);
+    nextDown.delete(midi);
+    keysDownRef.current = nextDown;
+    setKeysDown(nextDown);
+    if (nextDown.size === 0 && capturedRef.current.length <= 1) {
+      // a single tapped note, released — nothing to hold onto
+      capturedRef.current = [];
+      setCaptured([]);
+    }
+  };
+  const toggleBuildMode = () => {
+    clearAll();
+    setBuildMode(b => !b);
+  };
+  const clearAll = () => {
+    releaseNotes([...capturedRef.current, ...keysDownRef.current].map(midiToName));
+    keysDownRef.current = new Set();
+    capturedRef.current = [];
+    setKeysDown(new Set());
+    setCaptured([]);
+  };
+
+  const candidates = useMemo(() => {
+    if (captured.length < 2) return [];
+    const sorted = [...captured].sort((a,b) => a-b);
+    return identifyChord(sorted.map(m => mod12(m)), mod12(sorted[0])).slice(0, 3);
+  }, [captured]);
+
+  const commit = (cand) => {
+    const pick = cand || candidates[0];
+    if (!pick || !onAdd) return;
+    onAdd(pick.chord);
+    capturedRef.current = [];
+    setCaptured([]);
+  };
+
+  // Computer keyboard IS the piano, always -- like any online piano.
+  useEffect(() => {
+    const down = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
+      const k = e.key.toLowerCase();
+      if (k in CAPTURE_KEYMAP) {
+        e.preventDefault();
+        if (e.repeat) return;
+        const midi = octaveBase + CAPTURE_KEYMAP[k];
+        if (midi >= PIANO_LOW && midi <= PIANO_HIGH) noteDown(midi);
+      } else if (k === 'z') {
+        e.preventDefault();
+        setOctaveBase(b => Math.max(PIANO_LOW, b - 12));
+      } else if (k === 'x') {
+        e.preventDefault();
+        setOctaveBase(b => Math.min(72, b + 12));
+      } else if (k === 'enter' && capturedRef.current.length >= 2) {
+        e.preventDefault();
+        commit();
+      } else if (k === 'escape' && (keysDownRef.current.size > 0 || capturedRef.current.length > 0)) {
+        e.preventDefault();
+        clearAll();
+      }
+    };
+    const up = (e) => {
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      const k = e.key.toLowerCase();
+      if (k in CAPTURE_KEYMAP) {
+        const midi = octaveBase + CAPTURE_KEYMAP[k];
+        noteUp(midi);
+      }
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+  }, [octaveBase, candidates]);
+
+  // Mouse: press-and-hold a key exactly like a keyboard key
+  useEffect(() => {
+    const globalUp = () => {
+      if (mouseNoteRef.current !== null) { noteUp(mouseNoteRef.current); mouseNoteRef.current = null; }
+    };
+    window.addEventListener('mouseup', globalUp);
+    return () => window.removeEventListener('mouseup', globalUp);
+  }, []);
+  const mouseDownKey = (midi) => { mouseNoteRef.current = midi; noteDown(midi); };
+
+  // Geometry -- 3 octaves C3-B5, real-piano width ratios
+  const WHITE_PCS = [0, 2, 4, 5, 7, 9, 11];
+  const BLACK_AFTER = [
+    { afterWhite: 0, pc: 1 }, { afterWhite: 1, pc: 3 }, { afterWhite: 3, pc: 6 },
+    { afterWhite: 4, pc: 8 }, { afterWhite: 5, pc: 10 },
+  ];
+  const whiteKeys = [];
+  for (let oct = 0; oct < 3; oct++) {
+    WHITE_PCS.forEach(pcv => whiteKeys.push({ midi: PIANO_LOW + oct * 12 + pcv }));
+  }
+  const blackKeys = [];
+  for (let oct = 0; oct < 3; oct++) {
+    BLACK_AFTER.forEach(({ afterWhite, pc: pcv }) => {
+      blackKeys.push({ midi: PIANO_LOW + oct * 12 + pcv, whiteIdx: oct * 7 + afterWhite });
+    });
+  }
+  const totalWhite = 21;
+  const BLACK_W = (100 / totalWhite) * 0.58;
+  const WHITE_H = 190, BLACK_H = Math.round(WHITE_H * 0.62);
+
+  const liveOrSticky = keysDown.size > 0 || captured.length > 0 || buildMode;
+  const litSet = new Set(litMidi);
+  const capturedSet = new Set(captured);
+  const keyClass = (midi, pcv) => {
+    if (keysDown.has(midi)) return 'cap-held';           // physically down right now
+    if (capturedSet.has(midi)) return 'cap-sticky';       // released, but held onto as the captured chord
+    if (!liveOrSticky && litSet.has(midi)) return pcv === rootPc ? 'lit' : 'lit-alt'; // app-driven display, only when you're not playing
+    return '';
+  };
+  const keyLabel = (midi) => {
+    const off = midi - octaveBase;
+    return off >= 0 && off <= 16 ? CAPTURE_KEYLABEL[off] : null;
+  };
+
+  return (
+    <div className="piano-wrap">
+      <div className="piano-head">
+        <button
+          className={`builder-mode ${buildMode ? 'on' : ''}`}
+          onClick={toggleBuildMode}
+          title="Latch notes one by one — build a voicing wider than your hands"
+        >{buildMode ? 'building — notes latch' : 'build wide chord'}</button>
+        <span className="piano-head-hint">
+          {buildMode
+            ? <>each press toggles a note — span anything, <kbd>Z</kbd>/<kbd>X</kbd> to reach other octaves</>
+            : <>play it like a piano — <kbd>Z</kbd>/<kbd>X</kbd> shift octave (C{Math.floor(octaveBase / 12) - 1} under A)</>}
+          {captured.length >= 2 && <> · <kbd>↵</kbd> add chord · <kbd>esc</kbd> clear</>}
+        </span>
+        {!samplesReady && <span className="piano-loading">loading real piano…</span>}
+      </div>
+
+      <div className="piano-outer" style={{ position: 'relative', height: WHITE_H + 'px', minWidth: '600px' }}>
+        <div style={{ display: 'flex', height: WHITE_H + 'px', position: 'relative' }}>
+          {whiteKeys.map((k) => (
+            <div
+              key={k.midi}
+              className={`key-w ${keyClass(k.midi, mod12(k.midi))}`}
+              style={{ flex: 1, cursor: 'pointer' }}
+              onMouseDown={() => mouseDownKey(k.midi)}
+              title={midiToName(k.midi)}
+            >
+              {mod12(k.midi) === 0 && <div className="key-label">C{Math.floor(k.midi / 12) - 1}</div>}
+              {keyLabel(k.midi) && <div className="cap-keyhint">{keyLabel(k.midi)}</div>}
+            </div>
+          ))}
+        </div>
+        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: BLACK_H + 'px', pointerEvents: 'none' }}>
+          {blackKeys.map((k) => {
+            const leftPct = (k.whiteIdx + 1) * (100 / totalWhite);
+            return (
+              <div
+                key={k.midi}
+                className={`key-b ${keyClass(k.midi, mod12(k.midi))}`}
+                onMouseDown={() => mouseDownKey(k.midi)}
+                title={midiToName(k.midi)}
+                style={{
+                  position: 'absolute',
+                  left: `calc(${leftPct}% - ${BLACK_W / 2}%)`,
+                  width: `${BLACK_W}%`, height: BLACK_H + 'px', top: 0,
+                  pointerEvents: 'all', cursor: 'pointer',
+                }}
+              >
+                {keyLabel(k.midi) && <div className="cap-keyhint dark">{keyLabel(k.midi)}</div>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {captured.length >= 2 && (() => {
+        const sorted = [...captured].sort((a,b)=>a-b);
+        const span = sorted[sorted.length-1] - sorted[0];
+        const uniquePcs = new Set(sorted.map(m => mod12(m))).size;
+        const doubled = sorted.length - uniquePcs;
+        const spanStr = span >= 12 ? `${Math.floor(span/12)} oct${span%12 ? ' + ' + (span%12) + ' st' : ''}` : span + ' st';
+        return (
+          <div className="capture-status">
+            <span className="capture-notes">
+              holding: {sorted.map(m => midiToName(m)).join(' · ')}
+            </span>
+            <span className="capture-voicing">
+              spans {spanStr}{doubled > 0 ? ` · ${doubled} doubled` : ''} · {uniquePcs} unique pitch{uniquePcs===1?'':'es'}
+            </span>
+            <button className="btn-ghost" onClick={clearAll}>clear (esc)</button>
+          </div>
+        );
+      })()}
+
+      {candidates.length > 0 && (
+        <div className="capture-candidates">
+          {candidates.map((c, i) => (
+            <div key={i} className={`capture-cand ${i === 0 ? 'top' : ''}`} onClick={() => commit(c)}>
+              <span className="cand-name">{chordDisplayName(c.chord, preferFlat)}</span>
+              {primaryKey && (
+                <span className="cand-rn">{romanNumeral(c.chord, primaryKey.tonic, primaryKey.mode)}</span>
+              )}
+              {c.inversion && <span className="cand-detail">{c.inversion}</span>}
+              {c.missing.length > 0 && (
+                <span className="cand-detail">no {c.missing.map(p => noteAt(p, preferFlat).replace('#','\u266f').replace('b','\u266d')).join(', ')}</span>
+              )}
+              <span className="cand-conf">{Math.round(c.confidence * 100)}%</span>
+              {i === 0 && <span className="cand-enter">\u21b5 adds</span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VoiceLeading({ chords, preferFlat }) {
+  if (chords.length < 2) return null;
+  const pairs = [];
+  for (let i = 0; i < chords.length - 1; i++) {
+    const a = chords[i], b = chords[i+1];
+    const cost = voiceLeadingCost(a, b);
+    pairs.push({ a, b, cost });
+  }
+  const totalCost = pairs.reduce((s,p) => s + p.cost.total, 0);
+
+  return (
+    <div className="vl-diagram">
+      <div style={{display:'flex', gap:'2px', alignItems:'stretch'}}>
+        {chords.map((ch, i) => {
+          const notes = chordNoteNames(ch, preferFlat);
+          const types = ['root','third','fifth','seventh'];
+          return (
+            <React.Fragment key={i}>
+              <div className="vl-chord-col">
+                <div className="vl-chord-name">{chordDisplayName(ch, preferFlat)}</div>
+                <div className="vl-notes">
+                  {notes.map((n, j) => (
+                    <div key={j} className={`vl-note ${types[j] || ''}`}>{n}</div>
+                  ))}
+                </div>
+                {i < chords.length - 1 && (
+                  <div className="vl-cost">cost {pairs[i].cost.total}</div>
+                )}
+              </div>
+            </React.Fragment>
+          );
+        })}
+      </div>
+      <div style={{fontFamily:'var(--mono)', fontSize:'10px', color:'var(--mute)', letterSpacing:'0.12em', marginTop:'14px', textTransform:'uppercase', paddingTop:'12px', borderTop:'1px dashed var(--rule)'}}>
+        total voice leading cost — {totalCost} semitones
+        <span style={{marginLeft:'14px', fontStyle:'italic', textTransform:'none', letterSpacing:'0.02em', fontFamily:'var(--serif)', fontSize:'12px'}}>
+          {totalCost < 6 ? 'exceptionally smooth' : totalCost < 12 ? 'smooth' : totalCost < 20 ? 'moderate' : 'bold movement'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// Circle of fifths
+function CircleOfFifths({ primaryKey, aliveKeys, onSelect }) {
+  const keys = ['C','G','D','A','E','B','G♭','D♭','A♭','E♭','B♭','F'];
+  const keyTonics = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];
+  const aliveSet = new Set(aliveKeys.filter(k=>k.mode==='major').map(k=>k.tonic));
+  const primaryTonic = primaryKey ? primaryKey.tonic : null;
+
+  const cx = 170, cy = 170, r = 130;
+
+  return (
+    <div className="circle-wrap">
+      <svg viewBox="0 0 340 340" className="circle-svg">
+        <circle cx={cx} cy={cy} r={r+22} fill="none" stroke="var(--rule)" strokeWidth="0.5" opacity="0.3"/>
+        <circle cx={cx} cy={cy} r={r-22} fill="none" stroke="var(--rule)" strokeWidth="0.5" opacity="0.3"/>
+        {keys.map((k, i) => {
+          const angle = (i * 30 - 90) * Math.PI / 180;
+          const x = cx + Math.cos(angle) * r;
+          const y = cy + Math.sin(angle) * r;
+          const tonic = keyTonics[i];
+          const isCurrent = primaryTonic === tonic && primaryKey?.mode === 'major';
+          const isAlive = aliveSet.has(tonic);
+          let cls = 'circle-key';
+          if (isCurrent) cls += ' current';
+          else if (isAlive) cls += ' possible';
+          else cls += ' dead';
+          return (
+            <g key={i} className={cls} onClick={() => onSelect && onSelect(tonic)}>
+              <circle cx={x} cy={y} r="22" fill="var(--paper)" stroke={isCurrent ? 'var(--accent)' : 'var(--rule)'} strokeWidth={isCurrent ? 1.5 : 0.5}/>
+              <text x={x} y={y+6} textAnchor="middle">{k}</text>
+            </g>
+          );
+        })}
+        <text x={cx} y={cy-4} textAnchor="middle" fontFamily="var(--mono)" fontSize="9" fill="var(--mute)" letterSpacing="0.15em">CIRCLE OF</text>
+        <text x={cx} y={cy+10} textAnchor="middle" fontFamily="var(--mono)" fontSize="9" fill="var(--mute)" letterSpacing="0.15em">FIFTHS</text>
+      </svg>
+    </div>
+  );
+}
+
+// Chord builder — text input primary, dropdowns secondary
+function ChordBuilder({ onAdd, onAddMany }) {
+  const [root, setRoot] = useState(0);
+  const [quality, setQuality] = useState('maj');
+  const [bass, setBass] = useState(''); // empty = no slash
+  const [typedValue, setTypedValue] = useState('');
+  const [parseError, setParseError] = useState(null);
+
+  const roots = [
+    {pc:0, name:'C'},{pc:1, name:'C♯ / D♭'},{pc:2, name:'D'},{pc:3, name:'E♭ / D♯'},
+    {pc:4, name:'E'},{pc:5, name:'F'},{pc:6, name:'F♯ / G♭'},{pc:7, name:'G'},
+    {pc:8, name:'A♭ / G♯'},{pc:9, name:'A'},{pc:10, name:'B♭ / A♯'},{pc:11, name:'B'},
+  ];
+
+  // Parse one or more chords from a string. Accepts space, comma, |, or - separated.
+  const parseMultiple = (text) => {
+    // Split on whitespace, comma, pipe, but NOT on the slash inside chords.
+    // Keep tokens that look like chord-ish (start with A-G).
+    const tokens = text.split(/[\s,|]+/).filter(Boolean);
+    const parsed = [];
+    const failed = [];
+    for (const tok of tokens) {
+      const c = parseChord(tok);
+      if (c) parsed.push(c);
+      else failed.push(tok);
+    }
+    return { parsed, failed };
+  };
+
+  const submitTyped = () => {
+    if (!typedValue.trim()) return;
+    const { parsed, failed } = parseMultiple(typedValue);
+    if (parsed.length === 0) {
+      setParseError(`couldn't parse "${typedValue.trim()}" — try e.g. Am, F(add9), D/F♯, Eb maj7`);
+      return;
+    }
+    if (parsed.length === 1) {
+      onAdd(parsed[0]);
+    } else {
+      onAddMany ? onAddMany(parsed) : parsed.forEach(p => onAdd(p));
+    }
+    setTypedValue('');
+    setParseError(failed.length > 0
+      ? `added ${parsed.length}, but couldn't parse: ${failed.join(', ')}`
+      : null);
+  };
+
+  const handleKey = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitTyped();
+    }
+  };
+
+  const submitPicker = () => {
+    const chord = { root, quality };
+    if (bass !== '') chord.bass = parseInt(bass, 10);
+    onAdd(chord);
+  };
+
+  return (
+    <div className="builder">
+      {/* Primary: text input */}
+      <div className="builder-primary">
+        <div style={{flex: 1, position: 'relative', display: 'flex', alignItems: 'center'}}>
+          <input
+            className="type-field-big"
+            style={{flex: 1, paddingRight: '40px'}}
+            placeholder="type chords — e.g.  Eb  A9  D7sus  D/F♯  Ebmaj7  F(add9)"
+            value={typedValue}
+            onChange={e => { setTypedValue(e.target.value); setParseError(null); }}
+            onKeyDown={handleKey}
+          />
+          <button
+            type="button"
+            className="info-tip"
+            tabIndex={0}
+            aria-label="how to type chords"
+            style={{position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', margin: 0}}
+          >i
+            <span className="tip-content">
+              <strong>Type one chord or many at once.</strong> Separate with spaces, commas, or pipes.
+              <br/><br/>
+              Sharps with <code>#</code>, flats with <code>b</code>. Slash for bass: <code>D/F#</code>. Parentheses ok: <code>F(add9)</code>.
+              <br/><br/>
+              Examples: <code>Am7</code>, <code>Cmin7</code>, <code>Eb maj7</code>, <code>D7sus</code>, <code>Bbm/Ab</code>.
+            </span>
+          </button>
+        </div>
+        <button className="btn-add-text" onClick={submitTyped} disabled={!typedValue.trim()}>add</button>
+      </div>
+      {parseError && <div className="builder-error">{parseError}</div>}
+
+      {/* Secondary: dropdowns */}
+      <div className="builder-secondary" style={{marginTop:'14px'}}>
+        <span className="label-text">or pick:</span>
+        <select className="builder-select root" value={root} onChange={e => setRoot(+e.target.value)}>
+          {roots.map(r => <option key={r.pc} value={r.pc}>{r.name}</option>)}
+        </select>
+        <select className="builder-select quality" value={quality} onChange={e => setQuality(e.target.value)}>
+          {QUALITY_GROUPS.map(group => (
+            <optgroup key={group.label} label={group.label}>
+              {group.keys.map(k => {
+                const q = QUALITIES[k];
+                if (!q) return null;
+                const display = q.symbol === '' ? 'major' : q.symbol;
+                return <option key={k} value={k}>{display} ({q.name})</option>;
+              })}
+            </optgroup>
+          ))}
+        </select>
+        <select className="builder-select bass" value={bass} onChange={e => setBass(e.target.value)}>
+          <option value="">no slash</option>
+          {roots.map(r => <option key={r.pc} value={r.pc}>/ {r.name.split(' / ')[0]}</option>)}
+        </select>
+        <button className="btn-add-pick" onClick={submitPicker}>add</button>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   LIBRARY COMPONENTS
+   ============================================================ */
+
+// Small clickable gap between chord cells: hover for + button, click to insert.
+// Also acts as a drop zone when a chord is being dragged.
+function InsertGap({ idx, isOpen, insertText, onOpen, onClose, onChangeText, onSubmit, isDragOver, onDragOver, onDrop }) {
+  const inputRef = useRef(null);
+  useEffect(() => {
+    if (isOpen && inputRef.current) inputRef.current.focus();
+  }, [isOpen]);
+
+  return (
+    <div
+      className={`insert-gap ${isDragOver ? 'drop-target' : ''}`}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+    >
+      {!isOpen && (
+        <button
+          className="insert-btn"
+          onClick={(e) => { e.stopPropagation(); onOpen(); }}
+          title="insert chord here"
+        >+</button>
+      )}
+      {isOpen && (
+        <div className="insert-input-wrap" onClick={(e) => e.stopPropagation()}>
+          <input
+            ref={inputRef}
+            value={insertText}
+            placeholder="e.g. F or Am7 G"
+            onChange={(e) => onChangeText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') onSubmit();
+              if (e.key === 'Escape') onClose();
+            }}
+          />
+          <button onClick={onSubmit}>add</button>
+          <button className="cancel" onClick={onClose}>×</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Tempo bar — shows current time signature + default beats, expandable to set them.
+function TempoBar({ timeSignature, defaultBeats, onChange }) {
+  const [editing, setEditing] = useState(false);
+
+  const isSet = timeSignature !== null || defaultBeats !== null;
+
+  // Live updates — every change applies immediately. No apply gate:
+  // selecting "4" means 4, right away.
+  const setTs = (ts) => onChange({ timeSignature: ts || null, defaultBeats });
+  const setDb = (db) => onChange({ timeSignature, defaultBeats: db });
+
+  const startEditing = () => {
+    // Opening the editor seeds sensible defaults so playback immediately reflects them
+    if (!isSet) onChange({ timeSignature: '4/4', defaultBeats: 4 });
+    setEditing(true);
+  };
+
+  const clear = () => {
+    onChange({ timeSignature: null, defaultBeats: null });
+    setEditing(false);
+  };
+
+  if (!isSet && !editing) {
+    return (
+      <div className="tempo-bar empty" onClick={startEditing}>
+        <span className="tempo-label-main">tempo</span>
+        <span className="empty-text">— not set. click to define time signature & beats per chord</span>
+        <button className="tempo-set" onClick={(e)=>{ e.stopPropagation(); startEditing(); }}>set</button>
+      </div>
+    );
+  }
+
+  if (editing) {
+    return (
+      <div className="tempo-bar">
+        <span className="tempo-label-main">tempo</span>
+        <span className="tempo-label-main" style={{textTransform:'none', letterSpacing:'0.04em', fontStyle:'italic', fontFamily:'var(--serif)', fontSize:'12px'}}>time sig</span>
+        <input
+          className="tempo-field short"
+          value={timeSignature || ''}
+          onChange={e=>setTs(e.target.value)}
+          placeholder="4/4"
+        />
+        <span className="tempo-label-main" style={{textTransform:'none', letterSpacing:'0.04em', fontStyle:'italic', fontFamily:'var(--serif)', fontSize:'12px'}}>default beats per chord</span>
+        <select
+          className="tempo-field short"
+          value={defaultBeats === null ? '' : defaultBeats}
+          onChange={e=>setDb(e.target.value === '' ? null : parseFloat(e.target.value))}
+        >
+          <option value={0.5}>½</option>
+          <option value={1}>1</option>
+          <option value={1.5}>1½</option>
+          <option value={2}>2</option>
+          <option value={3}>3</option>
+          <option value={4}>4</option>
+        </select>
+        <button className="tempo-set" onClick={()=>setEditing(false)}>done</button>
+        <button className="tempo-clear" onClick={clear}>clear all timing</button>
+      </div>
+    );
+  }
+
+  // Display mode (set, not editing)
+  const beatLabel = defaultBeats === 0.5 ? '½' : defaultBeats === 1.5 ? '1½' : String(defaultBeats);
+  return (
+    <div className="tempo-bar">
+      <span className="tempo-label-main">tempo</span>
+      <span className="reading">
+        <strong>{timeSignature || '—'}</strong> · default <strong>{beatLabel}</strong> beat{defaultBeats===1?'':'s'} per chord
+      </span>
+      <button className="tempo-set" onClick={()=>setEditing(true)}>edit</button>
+      <button className="tempo-clear" onClick={clear}>clear</button>
+    </div>
+  );
+}
+
+function SaveModal({ chords, primaryKey, preferFlat, timeSignature, defaultBeats, loadedFrom, onClose, onSaved }) {
+  const isUpdate = loadedFrom && loadedFrom.type === 'song' && loadedFrom.id;
+  const [mode, setMode] = useState('song'); // 'song' or 'template'
+  const [saveKind, setSaveKind] = useState(isUpdate ? 'update' : 'new'); // 'update' or 'new'
+  const [title, setTitle] = useState(isUpdate ? loadedFrom.title : '');
+  const [artist, setArtist] = useState(isUpdate ? (loadedFrom.artist || '') : '');
+  const [label, setLabel] = useState(isUpdate ? (loadedFrom.label || '') : '');
+  const [notes, setNotes] = useState(isUpdate ? (loadedFrom.notes || '') : '');
+  const [saving, setSaving] = useState(false);
+
+  if (!primaryKey || chords.length === 0) return null;
+
+  const romanStr = romanTemplateDisplay(chords, primaryKey.tonic, primaryKey.mode);
+  const cStr = cVersionDisplay(chords, primaryKey.tonic, preferFlat);
+  const keyName = primaryKey.name + ' ' + primaryKey.mode;
+  const hasTempo = timeSignature !== null || defaultBeats !== null;
+
+  const handleSave = async () => {
+    setSaving(true);
+    if (mode === 'song') {
+      const fields = {
+        title: title.trim() || 'Untitled',
+        artist: artist.trim(),
+        label: label.trim(),
+        notes: notes.trim(),
+        originalKey: primaryKey.tonic,
+        mode: primaryKey.mode,
+        chords,
+        timeSignature,
+        defaultBeats,
+      };
+      const saved = (isUpdate && saveKind === 'update')
+        ? await updateSong(loadedFrom.id, fields)
+        : await saveSong(fields);
+      onSaved && onSaved(saved);
+    } else {
+      const saved = await saveTemplateOnly({
+        chords,
+        originalKey: primaryKey.tonic,
+        mode: primaryKey.mode,
+        defaultBeats,
+      });
+      onSaved && onSaved(saved);
+    }
+    setSaving(false);
+    onClose();
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>{isUpdate && saveKind === 'update' ? 'update in library' : 'save to library'}</h3>
+          <button className="modal-close" onClick={onClose}>×</button>
+        </div>
+        <div className="modal-body">
+          <div className="modal-preview">
+            <div className="modal-preview-roman">{romanStr}</div>
+            <div className="modal-preview-c">{cStr}</div>
+            <div style={{fontFamily:'var(--mono)', fontSize:'9px', color:'var(--mute)', letterSpacing:'0.12em', textTransform:'uppercase', marginTop:'6px'}}>
+              detected key: {keyName}
+              {hasTempo && (
+                <span> · {timeSignature || '—'} · default {defaultBeats === 0.5 ? '½' : defaultBeats === 1.5 ? '1½' : defaultBeats} beat{defaultBeats===1?'':'s'}</span>
+              )}
+            </div>
+          </div>
+
+          {isUpdate && (
+            <div className="modal-field">
+              <label className="modal-label">this came from "{loadedFrom.title}"</label>
+              <div style={{display:'flex', gap:'8px'}}>
+                <button
+                  className={saveKind === 'update' ? 'btn-primary' : 'btn-ghost'}
+                  onClick={()=>setSaveKind('update')}
+                  style={{flex:1}}
+                >update it — keep my changes</button>
+                <button
+                  className={saveKind === 'new' ? 'btn-primary' : 'btn-ghost'}
+                  onClick={()=>{ setSaveKind('new'); setTitle(''); }}
+                  style={{flex:1}}
+                >save as something new</button>
+              </div>
+            </div>
+          )}
+
+          <div className="modal-field">
+            <label className="modal-label">save as</label>
+            <div style={{display:'flex', gap:'8px'}}>
+              <button
+                className={mode === 'song' ? 'btn-primary' : 'btn-ghost'}
+                onClick={()=>setMode('song')}
+                style={{flex:1}}
+              >song (with title) + template</button>
+              <button
+                className={mode === 'template' ? 'btn-primary' : 'btn-ghost'}
+                onClick={()=>setMode('template')}
+                style={{flex:1}}
+              >template only</button>
+            </div>
+          </div>
+
+          {mode === 'song' && (
+            <>
+              <div className="modal-field">
+                <label className="modal-label">song title</label>
+                <input
+                  className="modal-input"
+                  placeholder="e.g. Vienna"
+                  value={title}
+                  onChange={e=>setTitle(e.target.value)}
+                  autoFocus
+                />
+              </div>
+              <div className="modal-field">
+                <label className="modal-label">artist (optional)</label>
+                <input
+                  className="modal-input"
+                  placeholder="e.g. Billy Joel"
+                  value={artist}
+                  onChange={e=>setArtist(e.target.value)}
+                />
+              </div>
+              <div className="modal-field">
+                <label className="modal-label">section (optional)</label>
+                <input
+                  className="modal-input"
+                  placeholder="e.g. verse, chorus, bridge, intro turnaround"
+                  value={label}
+                  onChange={e=>setLabel(e.target.value)}
+                />
+              </div>
+              <div className="modal-field">
+                <label className="modal-label">your understanding (optional)</label>
+                <textarea
+                  className="modal-input"
+                  style={{minHeight:'64px', resize:'vertical', fontFamily:'var(--serif)'}}
+                  placeholder="why it works, what to hear, improv ideas — so future you doesn't redo the understanding"
+                  value={notes}
+                  onChange={e=>setNotes(e.target.value)}
+                />
+              </div>
+            </>
+          )}
+
+          {mode === 'template' && (
+            <div style={{fontFamily:'var(--serif)', fontSize:'13px', fontStyle:'italic', color:'var(--mute)', lineHeight:1.5, marginBottom:'12px'}}>
+              The template is named by its progression itself ({romanStr}). If this template already exists, it will simply be deduplicated — you don't need to worry about duplicates.
+            </div>
+          )}
+
+          <div className="modal-actions">
+            <button className="btn-ghost" onClick={onClose}>cancel</button>
+            <button className="btn-primary" onClick={handleSave} disabled={saving || (mode==='song' && !title.trim())}>
+              {saving ? 'saving…' : 'save'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LibraryPanel({ library, onLoad, onRefresh, preferFlat }) {
+  const [tab, setTab] = useState('templates'); // 'songs' or 'templates'
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('recent'); // 'recent' or 'frequency'
+  const fileInputRef = useRef(null);
+
+  // Knowledge-core connections, recomputed when the library changes
+  const relations = useMemo(() => templateRelations(library.templates), [library.templates]);
+  const songRelations = useMemo(() => relatedSongs(library.songs), [library.songs]);
+
+  const items = tab === 'songs' ? library.songs : library.templates;
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return items;
+    const q = search.toLowerCase();
+    return items.filter(item => {
+      if (tab === 'songs') {
+        return (item.title || '').toLowerCase().includes(q) ||
+               (item.artist || '').toLowerCase().includes(q) ||
+               (item.label || '').toLowerCase().includes(q) ||
+               (item.notes || '').toLowerCase().includes(q) ||
+               (item.romanTemplate || []).join(' ').toLowerCase().includes(q);
+      } else {
+        return (item.romanTemplate || []).join(' ').toLowerCase().includes(q) ||
+               (item.name || '').toLowerCase().includes(q) ||
+               (item.notes || '').toLowerCase().includes(q) ||
+               (item.sourceSongs || []).some(s => (s.songTitle||'').toLowerCase().includes(q));
+      }
+    });
+  }, [items, search, tab]);
+
+  const sorted = useMemo(() => {
+    const arr = [...filtered];
+    if (tab === 'templates' && sort === 'frequency') {
+      arr.sort((a, b) => (b.songCount||0) - (a.songCount||0));
+    } else {
+      arr.sort((a, b) => (b.createdAt||0) - (a.createdAt||0));
+    }
+    return arr;
+  }, [filtered, sort, tab]);
+
+  const handleDelete = async (item, e) => {
+    e.stopPropagation();
+    if (!confirm(`Delete this ${item.type}?`)) return;
+    if (item.type === 'song') await deleteSong(item.id);
+    else await deleteTemplate(item.id);
+    onRefresh();
+  };
+
+  const handleExport = async () => {
+    await exportLibrary();
+  };
+
+  const handleImport = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      await importLibrary(file);
+      onRefresh();
+      alert('library imported');
+    } catch (err) {
+      alert('import failed: ' + err.message);
+    }
+    e.target.value = '';
+  };
+
+  return (
+    <>
+      <div className="lib-tabs">
+        <button className={`lib-tab ${tab==='templates'?'sel':''}`} onClick={()=>setTab('templates')}>
+          templates <span className="count">{library.templates.length}</span>
+        </button>
+        <button className={`lib-tab ${tab==='songs'?'sel':''}`} onClick={()=>setTab('songs')}>
+          songs <span className="count">{library.songs.length}</span>
+        </button>
+        <div className="lib-utility">
+          <button className="btn-utility" onClick={handleExport} title="Export library to JSON">export</button>
+          <button className="btn-utility" onClick={()=>fileInputRef.current.click()} title="Import from JSON">import</button>
+          <input ref={fileInputRef} type="file" accept=".json" style={{display:'none'}} onChange={handleImport} />
+        </div>
+      </div>
+
+      <div className="lib-controls">
+        <input
+          className="lib-search"
+          placeholder={tab === 'songs' ? 'search by title, artist, or chords…' : 'search templates…'}
+          value={search}
+          onChange={e=>setSearch(e.target.value)}
+        />
+        {tab === 'templates' && (
+          <select className="lib-sort" value={sort} onChange={e=>setSort(e.target.value)}>
+            <option value="recent">most recent</option>
+            <option value="frequency">most used</option>
+          </select>
+        )}
+      </div>
+
+      {sorted.length === 0 ? (
+        <div className="lib-empty">
+          {items.length === 0 ? (
+            <>
+              <strong>your library is empty.</strong><br/>
+              save a progression to start building your harmonic vocabulary.<br/>
+              the more you save, the more useful this becomes.
+            </>
+          ) : (
+            <>nothing matches "{search}"</>
+          )}
+        </div>
+      ) : (
+        <div className="lib-grid">
+          {sorted.map(item => (
+            <LibraryCard
+              key={item.id}
+              item={item}
+              kind={tab}
+              onLoad={onLoad}
+              onDelete={handleDelete}
+              onRefresh={onRefresh}
+              relations={tab === 'templates' ? relations[item.id] : songRelations[item.id]}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function LibraryCard({ item, kind, onLoad, onDelete, onRefresh, relations }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState({});
+  const [keyPick, setKeyPick] = useState('');
+
+  const romanStr = (item.romanTemplate || []).join(' – ');
+  const cStr = (item.cChords || []).map(c => chordDisplayName(c, false)).join(' – ');
+  const isSong = kind === 'songs';
+
+  const startEdit = (e) => {
+    e.stopPropagation();
+    setDraft(isSong
+      ? { title: item.title, artist: item.artist || '', label: item.label || '', notes: item.notes || '' }
+      : { name: item.name || '', notes: item.notes || '' });
+    setEditing(true);
+  };
+  const saveEdit = async (e) => {
+    e.stopPropagation();
+    if (isSong) await updateSong(item.id, draft);
+    else await updateTemplate(item.id, draft);
+    setEditing(false);
+    onRefresh();
+  };
+  const handleLoad = () => {
+    if (editing) return;
+    onLoad(item, keyPick === '' ? null : parseInt(keyPick, 10));
+  };
+
+  const KEY_OPTS = [
+    {pc:0,n:'C'},{pc:1,n:'D♭'},{pc:2,n:'D'},{pc:3,n:'E♭'},{pc:4,n:'E'},{pc:5,n:'F'},
+    {pc:6,n:'F♯'},{pc:7,n:'G'},{pc:8,n:'A♭'},{pc:9,n:'A'},{pc:10,n:'B♭'},{pc:11,n:'B'},
+  ];
+  const homeKeyPc = isSong ? item.originalKey : 0;
+
+  return (
+    <div className={`lib-card ${isSong ? 'song' : 'template'}`} onClick={handleLoad}>
+      <div className="lib-card-actions">
+        {!editing && <button className="lib-card-action" onClick={startEdit}>edit</button>}
+        {!editing && <button className="lib-card-action danger" onClick={(e)=>onDelete(item, e)}>delete</button>}
+        {editing && <button className="lib-card-action" onClick={saveEdit}>save</button>}
+        {editing && <button className="lib-card-action" onClick={(e)=>{e.stopPropagation(); setEditing(false);}}>cancel</button>}
+      </div>
+
+      {editing ? (
+        <div onClick={e=>e.stopPropagation()} style={{display:'flex', flexDirection:'column', gap:'6px'}}>
+          {isSong ? (
+            <>
+              <input className="lib-edit-field" value={draft.title} placeholder="title" onChange={e=>setDraft({...draft, title:e.target.value})} />
+              <input className="lib-edit-field" value={draft.artist} placeholder="artist" onChange={e=>setDraft({...draft, artist:e.target.value})} />
+              <input className="lib-edit-field" value={draft.label} placeholder="section (verse, chorus…)" onChange={e=>setDraft({...draft, label:e.target.value})} />
+            </>
+          ) : (
+            <input className="lib-edit-field" value={draft.name} placeholder="name this template (optional)" onChange={e=>setDraft({...draft, name:e.target.value})} />
+          )}
+          <textarea className="lib-edit-field" value={draft.notes} placeholder="your understanding — why it works, improv ideas" style={{minHeight:'54px', resize:'vertical'}} onChange={e=>setDraft({...draft, notes:e.target.value})} />
+        </div>
+      ) : isSong ? (
+        <>
+          <div className="lib-card-head">
+            <div className="lib-card-title italic">{item.title}</div>
+            <div className="lib-card-meta">{item.originalKeyName} {item.mode}</div>
+          </div>
+          {item.artist && <div style={{fontFamily:'var(--mono)', fontSize:'10px', color:'var(--mute)', letterSpacing:'0.1em', marginBottom:'8px'}}>{item.artist}{item.label ? ' · ' + item.label : ''}</div>}
+          <div className="lib-card-roman">{romanStr}</div>
+          <div className="lib-card-c">{cStr}</div>
+          {item.notes && <div className="lib-card-notes">{item.notes}</div>}
+          {item.timeSignature && (
+            <div style={{fontFamily:'var(--mono)', fontSize:'9px', color:'var(--mute)', letterSpacing:'0.12em', marginTop:'8px', textTransform:'uppercase'}}>
+              {item.timeSignature} · default {item.defaultBeats === 0.5 ? '½' : item.defaultBeats === 1.5 ? '1½' : item.defaultBeats} beat{item.defaultBeats===1?'':'s'}
+            </div>
+          )}
+          {relations && relations.length > 0 && (
+            <div className="lib-card-relation">
+              same shape, different colors: {relations.slice(0,3).map(r => r.title).join(', ')}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="lib-card-head">
+            <div className="lib-card-title">{item.name || romanStr}</div>
+            <div className="lib-card-meta">{item.mode}</div>
+          </div>
+          {item.name && <div className="lib-card-roman">{romanStr}</div>}
+          <div className="lib-card-c">{cStr}</div>
+          {item.notes && <div className="lib-card-notes">{item.notes}</div>}
+          {item.relativeDurations && item.relativeDurations.some(d => d !== 1) && (
+            <div style={{fontFamily:'var(--mono)', fontSize:'9px', color:'var(--gold)', letterSpacing:'0.08em', marginTop:'6px'}}>
+              rhythm: {item.relativeDurations.map(d => d === 0.5 ? '½' : d === 1.5 ? '1½' : String(d)).join(' · ')}
+            </div>
+          )}
+          {item.songCount > 0 && (
+            <div className="lib-card-tag">
+              <span className="pip-count">{item.songCount}</span> song{item.songCount===1?'':'s'} use this
+              {item.sourceSongs && item.sourceSongs.length > 0 && (
+                <span> · {item.sourceSongs.slice(0,2).map(s => s.songTitle).join(', ')}{item.sourceSongs.length > 2 ? '…' : ''}</span>
+              )}
+            </div>
+          )}
+          {relations && (
+            <>
+              {relations.variants.length > 0 && (
+                <div className="lib-card-relation">same shape, different colors: {relations.variants.slice(0,2).map(r=>r.label).join(' · ')}</div>
+              )}
+              {relations.opens.length > 0 && (
+                <div className="lib-card-relation">this opens: {relations.opens.slice(0,2).map(r=>r.label).join(' · ')}</div>
+              )}
+              {relations.extendsFrom.length > 0 && (
+                <div className="lib-card-relation">begins with: {relations.extendsFrom.slice(0,2).map(r=>r.label).join(' · ')}</div>
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      {!editing && (
+        <div className="lib-card-load" onClick={e=>e.stopPropagation()}>
+          <span>load in</span>
+          <select value={keyPick} onChange={e=>setKeyPick(e.target.value)}>
+            <option value="">{KEY_OPTS.find(k=>k.pc===homeKeyPc)?.n || 'C'} (original)</option>
+            {KEY_OPTS.filter(k=>k.pc!==homeKeyPc).map(k => <option key={k.pc} value={k.pc}>{k.n}</option>)}
+          </select>
+          <button onClick={handleLoad}>load →</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================
+   MAIN APP
+   ============================================================ */
+
+function App() {
+  const [progression, setProgression] = useState([]);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [bpm, setBpm] = useState(80);
+  const [playing, setPlaying] = useState(false);
+  const [loop, setLoop] = useState(false);
+  const [metronome, setMetronome] = useState(false);
+  const [playheadIdx, setPlayheadIdx] = useState(null);
+  const [playProgress, setPlayProgress] = useState(0); // 0–100
+  const rafRef = useRef(null);
+  const totalDurRef = useRef(0);
+
+  // Theme — persisted preference
+  const [theme, setTheme] = useState('light');
+  useEffect(() => {
+    libGet('pref:theme').then(t => { if (t === 'dark' || t === 'light') setTheme(t); });
+  }, []);
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    libSave('pref:theme', next);
+  };
+
+  // Undo/redo — snapshots of {progression, timeSignature, defaultBeats}
+  const historyRef = useRef({ stack: [], idx: -1 });
+  const restoringRef = useRef(false);
+
+  // Library state
+  const [library, setLibrary] = useState({ songs: [], templates: [] });
+  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [loadedFrom, setLoadedFrom] = useState(null); // {type, title} when loaded from library
+
+  const [deepOpen, setDeepOpen] = useState(false);
+
+  // Tempo state
+  const [timeSignature, setTimeSignature] = useState(null);
+  const [defaultBeats, setDefaultBeats] = useState(null);
+  const [durationPopoverIdx, setDurationPopoverIdx] = useState(null);
+
+  // Drag-to-reorder state
+  const [dragIdx, setDragIdx] = useState(null);
+  const [dropTargetIdx, setDropTargetIdx] = useState(null); // index where the dragged item will land
+  // Insert-at-position state
+  const [insertAtIdx, setInsertAtIdx] = useState(null); // gap index where + was clicked
+  const [insertText, setInsertText] = useState('');
+
+  const refreshLibrary = useCallback(async () => {
+    const lib = await loadLibrary();
+    setLibrary(lib);
+  }, []);
+
+  useEffect(() => {
+    refreshLibrary();
+  }, [refreshLibrary]);
+
+  // Snapshot every meaningful state change into history (skip restores)
+  useEffect(() => {
+    if (restoringRef.current) { restoringRef.current = false; return; }
+    const h = historyRef.current;
+    const snap = { progression, timeSignature, defaultBeats };
+    // Drop any redo branch, then push
+    h.stack = h.stack.slice(0, h.idx + 1);
+    h.stack.push(snap);
+    if (h.stack.length > 100) h.stack.shift();
+    h.idx = h.stack.length - 1;
+  }, [progression, timeSignature, defaultBeats]);
+
+  const restoreSnapshot = (snap) => {
+    restoringRef.current = true;
+    setProgression(snap.progression);
+    setTimeSignature(snap.timeSignature);
+    setDefaultBeats(snap.defaultBeats);
+    setActiveIdx(i => Math.min(i, Math.max(0, snap.progression.length - 1)));
+  };
+  const undo = () => {
+    const h = historyRef.current;
+    if (h.idx <= 0) return;
+    h.idx--;
+    restoreSnapshot(h.stack[h.idx]);
+  };
+  const redo = () => {
+    const h = historyRef.current;
+    if (h.idx >= h.stack.length - 1) return;
+    h.idx++;
+    restoreSnapshot(h.stack[h.idx]);
+  };
+
+  const ambiguity = useMemo(() => analyzeKeyAmbiguity(progression, defaultBeats), [progression, defaultBeats]);
+  const journey = useMemo(() => keyJourney(progression, defaultBeats), [progression, defaultBeats]);
+  const primaryKey = ambiguity.primary;
+  const preferFlat = primaryKey?.flats || false;
+  const activeChord = progression[activeIdx];
+
+  const suggestions = useMemo(() => {
+    if (!activeChord || !primaryKey) return [];
+    return suggestNextChords(activeChord, primaryKey.tonic, primaryKey.mode, 6);
+  }, [activeChord, primaryKey]);
+
+  // The knowledge corpus — rebuilt from every song you've saved.
+  // This is what makes suggestions come from context, not just code.
+  const corpus = useMemo(() => buildCorpus(library.songs), [library.songs]);
+  const librarySuggestions = useMemo(() => {
+    if (!activeChord || !primaryKey || corpus.songCount === 0) return [];
+    return corpusSuggest(progression.slice(0, activeIdx + 1), primaryKey.tonic, corpus, 4);
+  }, [progression, activeIdx, activeChord, primaryKey, corpus]);
+
+  const activeRoles = useMemo(() => activeChord ? chordRoles(activeChord) : [], [activeChord]);
+
+  // Editing a loaded song shouldn't make the app forget where it came from —
+  // that's what makes "update in library" possible after you tweak it.
+  const markEdited = () => setLoadedFrom(prev => prev ? { ...prev, edited: true } : null);
+
+  const addChord = (ch) => {
+    setProgression([...progression, ch]);
+    setActiveIdx(progression.length);
+    markEdited();
+  };
+  const addManyChords = (chords) => {
+    setProgression([...progression, ...chords]);
+    setActiveIdx(progression.length);
+    markEdited();
+  };
+  const removeChord = (i) => {
+    const next = progression.filter((_, idx) => idx !== i);
+    setProgression(next);
+    if (activeIdx >= next.length) setActiveIdx(Math.max(0, next.length - 1));
+    markEdited();
+  };
+
+  // Set or clear beats on a specific chord
+  const setChordBeats = (i, beats) => {
+    setProgression(progression.map((c, idx) => {
+      if (idx !== i) return c;
+      if (beats === null || beats === undefined) {
+        const { beats: _, ...rest } = c;
+        return rest;
+      }
+      return { ...c, beats };
+    }));
+  };
+
+  // Insert one or more chords at position `gapIdx` (0 = beginning, N = end where N = chords.length)
+  const insertChordsAt = (gapIdx, chords) => {
+    const next = [...progression.slice(0, gapIdx), ...chords, ...progression.slice(gapIdx)];
+    setProgression(next);
+    setActiveIdx(gapIdx);
+    markEdited();
+  };
+
+  // Move chord from `fromIdx` to `toIdx` (toIdx is the gap index, 0..length)
+  const moveChord = (fromIdx, toGapIdx) => {
+    if (fromIdx === toGapIdx || fromIdx === toGapIdx - 1) return; // no-op
+    const moving = progression[fromIdx];
+    let next = progression.filter((_, i) => i !== fromIdx);
+    // After removal, if the gap was after the moved item, shift left by 1
+    let insertAt = toGapIdx;
+    if (toGapIdx > fromIdx) insertAt = toGapIdx - 1;
+    next = [...next.slice(0, insertAt), moving, ...next.slice(insertAt)];
+    setProgression(next);
+    setActiveIdx(insertAt);
+    markEdited();
+  };
+
+  const handleInsertSubmit = () => {
+    if (insertAtIdx === null || !insertText.trim()) return;
+    // Reuse the parser logic from ChordBuilder
+    const tokens = insertText.split(/[\s,|]+/).filter(Boolean);
+    const parsed = tokens.map(t => parseChord(t)).filter(Boolean);
+    if (parsed.length === 0) return;
+    insertChordsAt(insertAtIdx, parsed);
+    setInsertAtIdx(null);
+    setInsertText('');
+  };
+
+  // Tempo bar handler
+  const handleTempoChange = ({ timeSignature: ts, defaultBeats: db }) => {
+    setTimeSignature(ts);
+    setDefaultBeats(db);
+    // If clearing all timing, also wipe per-chord beats
+    if (ts === null && db === null) {
+      setProgression(progression.map(c => {
+        const { beats: _, ...rest } = c;
+        return rest;
+      }));
+    }
+  };
+  const clearProgression = () => {
+    setProgression([]);
+    setActiveIdx(0);
+    setLoadedFrom(null);
+    setTimeSignature(null);
+    setDefaultBeats(null);
+  };
+
+  const loadFromLibrary = (item, targetTonic = null) => {
+    const shift = (chs, steps) => chs.map(c => {
+      const { rootName: _rn, bassName: _bn, ...rest } = c;
+      const out = { ...rest, root: mod12(c.root + steps) };
+      if (c.bass !== undefined && c.bass !== null) out.bass = mod12(c.bass + steps);
+      return out;
+    });
+    let chords;
+    if (item.type === 'song') {
+      chords = item.chords;
+      if (targetTonic !== null && targetTonic !== item.originalKey) {
+        chords = shift(chords, targetTonic - item.originalKey);
+      }
+      setLoadedFrom({
+        type: 'song', id: item.id, title: item.title, artist: item.artist,
+        label: item.label, notes: item.notes,
+      });
+      // Restore song's tempo settings
+      setTimeSignature(item.timeSignature || null);
+      setDefaultBeats(item.defaultBeats !== undefined ? item.defaultBeats : null);
+    } else {
+      // Template — stored key-independent (C-version); load into any key.
+      chords = item.cChords.map((c, i) => {
+        const dur = item.relativeDurations ? item.relativeDurations[i] : null;
+        if (dur !== null && dur !== undefined && dur !== 1) {
+          return { ...c, beats: dur };
+        }
+        return c;
+      });
+      if (targetTonic !== null && targetTonic !== 0) {
+        chords = shift(chords, targetTonic);
+      }
+      setLoadedFrom({ type: 'template', id: item.id, title: (item.name || item.romanTemplate.join(' – ')) });
+      const hasRhythm = item.relativeDurations && item.relativeDurations.some(d => d !== 1 && d !== null);
+      setTimeSignature(null);
+      setDefaultBeats(hasRhythm ? 1 : null);
+    }
+    setProgression(chords);
+    setActiveIdx(0);
+  };
+
+  const handleSaved = () => {
+    refreshLibrary();
+  };
+
+  const stopAll = () => {
+    stopPlayback();
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    setPlaying(false);
+    setPlayheadIdx(null);
+    setPlayProgress(0);
+  };
+
+  const playAll = async () => {
+    if (playing) { stopAll(); return; }
+    if (progression.length === 0) return;
+    setPlaying(true);
+
+    const total = await playProgression(progression, bpm, defaultBeats, {
+      loop,
+      metronome,
+      timeSignature,
+      onStep: (i) => { setPlayheadIdx(i); setActiveIdx(i); },
+      onDone: () => stopAll(),
+    });
+    totalDurRef.current = total;
+
+    // Progress bar follows the Transport itself — accurate through loops
+    const tick = () => {
+      const t = totalDurRef.current;
+      if (t > 0 && Tone.Transport.state === 'started') {
+        const pos = Tone.Transport.seconds % t;
+        setPlayProgress(Math.min((pos / t) * 100, 100));
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  };
+
+  // Keyboard shortcuts — space play/stop, arrows navigate, delete removes,
+  // cmd/ctrl+z undo, shift+cmd/ctrl+z or ctrl+y redo, esc closes popovers
+  useEffect(() => {
+    const handler = (e) => {
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
+      if (showSaveModal) {
+        if (e.key === 'Escape') setShowSaveModal(false);
+        return;
+      }
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        e.shiftKey ? redo() : undo();
+      } else if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        playAll();
+      } else if (e.key === 'ArrowRight' && progression.length > 0) {
+        e.preventDefault();
+        const next = Math.min(activeIdx + 1, progression.length - 1);
+        setActiveIdx(next);
+        playChord(progression[next]);
+      } else if (e.key === 'ArrowLeft' && progression.length > 0) {
+        e.preventDefault();
+        const prev = Math.max(activeIdx - 1, 0);
+        setActiveIdx(prev);
+        playChord(progression[prev]);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && progression.length > 0) {
+        e.preventDefault();
+        removeChord(activeIdx);
+      } else if (e.key === 'Escape') {
+        setDurationPopoverIdx(null);
+        setInsertAtIdx(null);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  });
+
+  const handleExportMIDI = () => {
+    if (progression.length === 0) return;
+    const name = loadedFrom?.title
+      ? loadedFrom.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+      : 'harmonic-compass';
+    exportMIDI(progression, bpm, defaultBeats, name);
+  };
+
+  const clickChord = (i, e) => {
+    setDurationPopoverIdx(null);
+    setActiveIdx(i);
+    playChord(progression[i]);
+  };
+
+  const transpose = (steps) => {
+    setProgression(progression.map(c => {
+      // Typed spellings ("Eb") no longer describe the new pitch — drop them
+      const { rootName: _rn, bassName: _bn, ...rest } = c;
+      const out = { ...rest, root: (c.root + steps + 12) % 12 };
+      if (c.bass !== undefined && c.bass !== null) {
+        out.bass = (c.bass + steps + 12) % 12;
+      }
+      return out;
+    }));
+  };
+
+  const loadExample = (ex) => {
+    const examples = {
+      'whole-tone': [
+        {root:2,quality:'min'},{root:9,quality:'min'},
+        {root:0,quality:'min'},{root:7,quality:'min'},
+        {root:10,quality:'min'},{root:5,quality:'min'},
+        {root:8,quality:'min'},{root:3,quality:'min'},
+        {root:6,quality:'min'},{root:1,quality:'min'},
+        {root:4,quality:'min'},{root:11,quality:'min'},
+        {root:2,quality:'min'},{root:9,quality:'min'},
+      ],
+      'ii-V-I': [
+        {root:2,quality:'min7'},{root:7,quality:'7'},{root:0,quality:'maj7'},
+      ],
+      '50s': [
+        {root:0,quality:'maj'},{root:9,quality:'min'},{root:5,quality:'maj'},{root:7,quality:'maj'},
+      ],
+      'c-to-g': [
+        {root:0,quality:'maj'},{root:2,quality:'maj'},{root:7,quality:'maj'},
+      ],
+      'c-to-f': [
+        {root:0,quality:'maj'},{root:0,quality:'7'},{root:5,quality:'maj'},
+      ],
+    };
+    setProgression(examples[ex]);
+    setActiveIdx(0);
+    setLoadedFrom(null);
+    setTimeSignature(null);
+    setDefaultBeats(null);
+  };
+
+  const displayChord = (playing && playheadIdx !== null) ? progression[playheadIdx] : activeChord;
+  // Exact voicing → MIDI numbers, so the piano lights the octaves you actually hear
+  const litMidi = displayChord
+    ? chordToToneNotes(displayChord).map(noteNameToMidi).filter(n => n !== null)
+    : [];
+
+  const tonicizations = useMemo(() => {
+    if (!primaryKey || progression.length < 2) return [];
+    return detectTonicizations(progression, primaryKey.tonic, primaryKey.mode);
+  }, [progression, primaryKey]);
+
+  return (
+    <div className="app">
+      <div className="masthead">
+        <div>
+          <div className="masthead-title">Harmonic <span className="amp">&</span> Compass</div>
+          <div className="masthead-sub">A library for chord progressions</div>
+        </div>
+        <div style={{display:'flex', alignItems:'center', gap:'16px'}}>
+          <div className="masthead-sub">
+            {progression.length} chord{progression.length===1?'':'s'} · {primaryKey ? primaryKey.name + ' ' + primaryKey.mode : 'no key'}
+          </div>
+          <button className="theme-toggle" onClick={toggleTheme} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
+            {theme === 'dark' ? '☀' : '☾'}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid">
+
+        {/* Progression builder — full width */}
+        <div className="col-full panel">
+          <div className="panel-head">
+            <h3>Progression{loadedFrom && <span style={{fontFamily:'var(--sans)', fontSize:'12px', color:'var(--mute)', fontWeight:400, marginLeft:'10px'}}>· loaded from <em style={{fontStyle:'italic', color:'var(--ink)'}}>{loadedFrom.title}</em>{loadedFrom.edited && <span style={{color:'var(--warm)'}}> · edited — save to update</span>}</span>}</h3>
+            <div className="transport">
+              <button className="btn-ghost" onClick={playAll} title="Play / stop (space)">{playing ? 'stop' : 'play all'}</button>
+              <button className={`btn-ghost toggle ${loop ? 'on' : ''}`} onClick={()=>setLoop(!loop)} title="Loop playback">loop</button>
+              <button className={`btn-ghost toggle ${metronome ? 'on' : ''}`} onClick={()=>setMetronome(!metronome)} title="Metronome click">click</button>
+              <div className="tempo-wrap">
+                <span className="tempo-label">bpm</span>
+                <input className="tempo-input" type="number" value={bpm} min="40" max="200" onChange={e=>setBpm(+e.target.value)}/>
+              </div>
+              <button className="btn-ghost" onClick={clearProgression}>clear</button>
+              <button
+                className="btn-ghost"
+                onClick={handleExportMIDI}
+                disabled={progression.length === 0}
+                title="Download this progression as a MIDI file"
+              >midi ↓</button>
+              <button
+                className="btn-save"
+                onClick={()=>setShowSaveModal(true)}
+                disabled={progression.length === 0 || !primaryKey}
+                title="Save this progression to your library"
+              >+ save to library</button>
+            </div>
+          </div>
+          <div className="panel-body">
+            {progression.length === 0 ? (
+              <div className="empty-state">
+                start by adding chords below, load one from your library, or try an example:
+                <div className="example-row">
+                  <button className="example-chip" onClick={()=>loadExample('ii-V-I')}>ii–V–I · jazz turnaround</button>
+                  <button className="example-chip" onClick={()=>loadExample('50s')}>I–vi–IV–V · 50s doo-wop</button>
+                  <button className="example-chip" onClick={()=>loadExample('c-to-g')}>C → G pivot</button>
+                  <button className="example-chip" onClick={()=>loadExample('c-to-f')}>C → F via C7</button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {playing && (
+                  <div className="progress-bar-wrap" style={{marginBottom:'8px'}}>
+                    <div className="progress-bar-fill" style={{width: `${playProgress}%`}} />
+                  </div>
+                )}
+                <TempoBar
+                  timeSignature={timeSignature}
+                  defaultBeats={defaultBeats}
+                  onChange={handleTempoChange}
+                />
+                <div className={`chord-track ${dragIdx !== null ? 'dragging-active' : ''}`}>
+                  {/* Insert gap at the very start */}
+                  <InsertGap
+                    idx={0}
+                    isOpen={insertAtIdx === 0}
+                    insertText={insertText}
+                    onOpen={() => { setInsertAtIdx(0); setInsertText(''); }}
+                    onClose={() => { setInsertAtIdx(null); setInsertText(''); }}
+                    onChangeText={setInsertText}
+                    onSubmit={handleInsertSubmit}
+                    isDragOver={dragIdx !== null && dropTargetIdx === 0}
+                    onDragOver={(e) => { e.preventDefault(); setDropTargetIdx(0); }}
+                    onDrop={(e) => { e.preventDefault(); if (dragIdx !== null) moveChord(dragIdx, 0); setDragIdx(null); setDropTargetIdx(null); }}
+                  />
+                  {progression.map((ch, i) => {
+                    const isActive = activeIdx === i;
+                    const isPlayhead = playheadIdx === i && playing;
+                    const isDragging = dragIdx === i;
+                    const beats = effectiveBeats(ch, defaultBeats);
+                    const hasOverride = ch.beats !== undefined && ch.beats !== null;
+                    const showTiming = beats !== null;
+                    let cellStyle = {};
+                    if (showTiming && defaultBeats) {
+                      const ratio = beats / defaultBeats;
+                      const clamped = Math.max(0.45, Math.min(2.6, ratio));
+                      cellStyle.flex = `${clamped} 0 auto`;
+                      cellStyle.minWidth = `${Math.max(60, 86 * clamped)}px`;
+                    }
+                    if (isPlayhead) {
+                      cellStyle = {
+                        ...cellStyle,
+                        outline: '2px solid var(--accent)',
+                        outlineOffset: '2px',
+                        background: 'var(--ink)',
+                        color: 'var(--paper)',
+                        transform: 'translateY(-2px)',
+                        boxShadow: '0 4px 16px rgba(37,99,235,0.3)',
+                        transition: 'all 0.1s',
+                      };
+                    }
+                    let durationClass = '';
+                    if (showTiming && defaultBeats) {
+                      if (beats < defaultBeats) durationClass = 'short';
+                      else if (beats > defaultBeats) durationClass = 'long';
+                    }
+                    const fmtBeats = (b) => b === 0.5 ? '½' : b === 1.5 ? '1½' : b === 0.25 ? '¼' : String(b);
+                    return (
+                      <React.Fragment key={i}>
+                        <div
+                          className={`chord-cell ${isActive ? 'active' : ''} ${isPlayhead ? 'playhead' : ''} ${durationClass} ${hasOverride ? 'has-override' : ''} ${isDragging ? 'dragging' : ''}`}
+                          onClick={(e) => clickChord(i, e)}
+                          style={cellStyle}
+                          draggable={true}
+                          onDragStart={(e) => {
+                            setDragIdx(i);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', String(i));
+                          }}
+                          onDragEnd={() => { setDragIdx(null); setDropTargetIdx(null); }}
+                          onDragOver={(e) => {
+                            if (dragIdx === null || dragIdx === i) return;
+                            e.preventDefault();
+                            // figure out drop side based on cursor x position
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const isLeft = (e.clientX - rect.left) < rect.width / 2;
+                            setDropTargetIdx(isLeft ? i : i + 1);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (dragIdx !== null && dropTargetIdx !== null) {
+                              moveChord(dragIdx, dropTargetIdx);
+                            }
+                            setDragIdx(null);
+                            setDropTargetIdx(null);
+                          }}
+                        >
+                          <button className="chord-remove" onClick={(e) => { e.stopPropagation(); removeChord(i); }}>×</button>
+                          {showTiming && (
+                            <button
+                              className="chord-duration-trigger"
+                              onClick={(e) => { e.stopPropagation(); setDurationPopoverIdx(durationPopoverIdx === i ? null : i); }}
+                              title="set duration"
+                            >set</button>
+                          )}
+                          {showTiming && (
+                            <div className="chord-duration-label">{fmtBeats(beats)}{beats === 1 ? ' beat' : ' beats'}</div>
+                          )}
+                          <div className="chord-name">{chordDisplayName(ch, preferFlat)}</div>
+                          {primaryKey && (
+                            <div className="chord-roman">{romanNumeral(ch, primaryKey.tonic, primaryKey.mode)}</div>
+                          )}
+                          <div className="chord-note">{chordNoteNames(ch, preferFlat).join(' · ')}</div>
+                          {showTiming && <div className="chord-duration-bar" />}
+                          {durationPopoverIdx === i && (
+                            <div className="duration-popover" onClick={(e)=>e.stopPropagation()}>
+                              {[0.25, 0.5, 1, 1.5, 2, 3, 4].map(b => (
+                                <button
+                                  key={b}
+                                  className={`duration-btn ${ch.beats === b ? 'sel' : ''}`}
+                                  onClick={()=>{ setChordBeats(i, b); setDurationPopoverIdx(null); }}
+                                >{fmtBeats(b)}</button>
+                              ))}
+                              {hasOverride && (
+                                <button className="duration-btn clear" onClick={()=>{ setChordBeats(i, null); setDurationPopoverIdx(null); }}>clear</button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {/* Insert gap after each chord */}
+                        <InsertGap
+                          idx={i + 1}
+                          isOpen={insertAtIdx === i + 1}
+                          insertText={insertText}
+                          onOpen={() => { setInsertAtIdx(i + 1); setInsertText(''); }}
+                          onClose={() => { setInsertAtIdx(null); setInsertText(''); }}
+                          onChangeText={setInsertText}
+                          onSubmit={handleInsertSubmit}
+                          isDragOver={dragIdx !== null && dropTargetIdx === i + 1}
+                          onDragOver={(e) => { e.preventDefault(); setDropTargetIdx(i + 1); }}
+                          onDrop={(e) => { e.preventDefault(); if (dragIdx !== null) moveChord(dragIdx, i + 1); setDragIdx(null); setDropTargetIdx(null); }}
+                        />
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+            <ChordBuilder onAdd={addChord} onAddMany={addManyChords} />
+            <div className="transpose-row">
+              <span style={{fontFamily:'var(--sans)', fontSize:'12px', color:'var(--mute)', fontWeight:500}}>Transpose</span>
+              <button className="trans-btn" onClick={()=>transpose(-1)}>−1</button>
+              <button className="trans-btn" onClick={()=>transpose(-2)}>−2</button>
+              <button className="trans-btn" onClick={()=>transpose(1)}>+1</button>
+              <button className="trans-btn" onClick={()=>transpose(2)}>+2</button>
+            </div>
+          </div>
+        </div>
+
+        {/* Piano — full width */}
+        <div className="col-full">
+          <Piano
+            litMidi={litMidi}
+            rootPc={displayChord ? displayChord.root : null}
+            onAdd={addChord}
+            primaryKey={primaryKey}
+            preferFlat={preferFlat}
+          />
+        </div>
+
+        {/* Left column — key detection (your primary analysis panel) */}
+        <div className="col-left panel">
+          <div className="panel-head">
+            <h3>Key detection
+              <span className="info-tip" tabIndex={0} aria-label="how key detection works">i
+                <span className="tip-content">
+                  Ranks every key by how well its scale fits the chords you've played. Cadences and resolutions to the tonic boost the score. The strongest candidate is your most likely key.
+                </span>
+              </span>
+            </h3>
+          </div>
+          <div className="panel-body">
+            {primaryKey ? (
+              <div className="ambig-wrap">
+                <div className="ambig-primary">
+                  <div className="label">Most likely key</div>
+                  <div className="key">{primaryKey.name} {primaryKey.mode}</div>
+                </div>
+                <div className="label" style={{fontFamily:'var(--sans)', fontSize:'12px', letterSpacing:'0', color:'var(--mute)', textTransform:'none', marginBottom:'8px', fontWeight:500}}>Still possible</div>
+                <div className="ambig-list">
+                  {ambiguity.all.slice(0, 8).map((k, i) => {
+                    const isPrimary = i === 0;
+                    const isAlive = k.outside <= 1;
+                    return (
+                      <div key={i} className={`ambig-item ${isPrimary ? 'primary' : (isAlive ? 'alive' : 'dead')}`}>
+                        <span className="ambig-key">{k.name} {k.mode}</span>
+                        <span className="ambig-score">
+                          {k.outside === 0 ? 'fully fits' : k.outside === 1 ? '1 borrow' : `${k.outside} outside`}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                {journey.length > 0 && (
+                  <div className="tonicization-wrap">
+                    <div className="label" style={{fontFamily:'var(--sans)', fontSize:'12px', color:'var(--mute)', marginBottom:'6px', fontWeight:500}}>Key journey — this progression modulates</div>
+                    {journey.map((seg, i) => (
+                      <div key={i} className="tonicization-item">
+                        <strong>{seg.name} {seg.mode}</strong>
+                        <span className="tonicization-note"> · chords {seg.startIdx + 1}–{seg.endIdx + 1}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {tonicizations.length > 0 && (
+                  <div className="tonicization-wrap">
+                    <div className="label" style={{fontFamily:'var(--sans)', fontSize:'12px', color:'var(--mute)', marginBottom:'6px', fontWeight:500}}>Tonicizations spotted</div>
+                    {tonicizations.map((t, i) => (
+                      <div key={i} className="tonicization-item">
+                        <strong>{chordDisplayName(progression[t.index], preferFlat)}</strong>
+                        <span> → {chordDisplayName(progression[t.index + 1], preferFlat)}</span>
+                        <span className="tonicization-note"> acts as V7 of {t.target} — a momentary key visit</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {ambiguity.all[0] && ambiguity.all[0].outside > 0 && (
+                  <div className="ambig-why">
+                    One or more notes fall outside the strictest diatonic set — common in real music. The ranking uses cadence and tonic evidence.
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="empty-state">Add chords to detect the key</div>
+            )}
+          </div>
+        </div>
+
+        {/* Right column — chord inspector (your primary analysis panel) */}
+        <div className="col-right panel">
+          <div className="panel-head">
+            <h3>Chord inspector
+              <span className="info-tip" tabIndex={0} aria-label="about chord inspector">i
+                <span className="tip-content">
+                  Shows every key in which the selected chord is diatonic — and what role it plays (I, IV, ii, V7, etc.) in each. Useful for spotting modulation paths.
+                </span>
+              </span>
+            </h3>
+            <div className="sub">{activeChord ? chordDisplayName(activeChord, preferFlat) : '—'}</div>
+          </div>
+          <div className="panel-body">
+            {activeChord ? (
+              <div className="inspector">
+                <div className="inspector-head">{chordDisplayName(activeChord, preferFlat)}</div>
+                <div className="inspector-meta">
+                  {QUALITIES[activeChord.quality].name} · {chordNoteNames(activeChord, preferFlat).join(' + ')}
+                </div>
+
+                <div className="inspector-section">
+                  <div className="inspector-label">this chord is the…</div>
+                  <div className="role-list">
+                    {activeRoles.slice(0, 6).map((r, i) => (
+                      <div key={i} className="role-item">
+                        <span className="role-roman">{r.rn}</span>
+                        <span className="role-key">of {r.key}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : <div className="empty-state">no chord selected</div>}
+          </div>
+        </div>
+
+        {/* LIBRARY — full width, the heart of the tool */}
+        <div className="col-full panel">
+          <div className="panel-head">
+            <h3>Library
+              <span className="info-tip" tabIndex={0} aria-label="about the library">i
+                <span className="tip-content">
+                  Save songs and templates here. Templates store the abstract progression (Roman numerals + C-version) so the same idea works in any key. Songs preserve the original key and timing for reference.
+                </span>
+              </span>
+            </h3>
+          </div>
+          <div className="panel-body">
+            <LibraryPanel
+              library={library}
+              onLoad={loadFromLibrary}
+              onRefresh={refreshLibrary}
+              preferFlat={preferFlat}
+            />
+          </div>
+        </div>
+
+        {/* Collapsible deep analysis — voice leading, suggestions, circle of fifths */}
+        <div className="col-full deep-section">
+          <button className={`deep-toggle ${deepOpen ? 'open' : ''}`} onClick={()=>setDeepOpen(!deepOpen)}>
+            <span>Deep analysis</span>
+            <span className="arrow">▾</span>
+          </button>
+          {deepOpen && (
+            <div className="deep-content">
+              <div className="grid">
+
+                {/* Voice leading */}
+                <div className="col-half panel">
+                  <div className="panel-head">
+                    <h3>Voice leading
+                      <span className="info-tip" tabIndex={0} aria-label="about voice leading">i
+                        <span className="tip-content">
+                          Shows how individual notes move between chords. Lower total motion (fewer semitones) generally sounds smoother — what classical theorists call "good voice leading."
+                        </span>
+                      </span>
+                    </h3>
+                  </div>
+                  <div className="panel-body">
+                    {progression.length < 2 ? (
+                      <div className="empty-state">Add two or more chords to see voice leading</div>
+                    ) : (
+                      <VoiceLeading chords={progression} preferFlat={preferFlat} />
+                    )}
+                  </div>
+                </div>
+
+                {/* Suggestions */}
+                <div className="col-half panel">
+                  <div className="panel-head">
+                    <h3>Next chord suggestions
+                      <span className="info-tip" tabIndex={0} aria-label="about suggestions">i
+                        <span className="tip-content">
+                          Suggests chords with the smoothest voice leading from the active chord, including diatonic options, secondary dominants, and tritone substitutions.
+                        </span>
+                      </span>
+                    </h3>
+                  </div>
+                  <div className="panel-body">
+                    {activeChord && primaryKey ? (
+                      <div className="sugg-list">
+                        {librarySuggestions.length > 0 && (
+                          <>
+                            <div className="sugg-section-label">from your library</div>
+                            {librarySuggestions.map((s, i) => (
+                              <div key={'lib'+i} className="sugg-item from-library" onClick={()=>{addChord(s.chord); playChord(s.chord);}}>
+                                <div className="sugg-chord">{chordDisplayName(s.chord, preferFlat)}</div>
+                                <div className="sugg-meta">
+                                  <strong>{romanNumeral(s.chord, primaryKey.tonic, primaryKey.mode)}</strong>
+                                  {' · '}{s.via === 'trigram' ? 'follows these exact two chords' : 'follows this chord'}
+                                  {' in '}{s.songs.slice(0, 3).join(', ')}{s.songs.length > 3 ? ` +${s.songs.length - 3} more` : ''}
+                                </div>
+                                <div className="sugg-cost" title="times this move appears in your songs">×{s.count}</div>
+                              </div>
+                            ))}
+                            <div className="sugg-section-label" style={{marginTop:'10px'}}>from theory</div>
+                          </>
+                        )}
+                        {suggestions.map((s, i) => (
+                          <div key={i} className="sugg-item" onClick={()=>{addChord(s.chord); playChord(s.chord);}}>
+                            <div className="sugg-chord">{chordDisplayName(s.chord, preferFlat)}</div>
+                            <div className="sugg-meta">
+                              <strong>{s.rn}</strong> · {s.type} · {s.why}
+                            </div>
+                            <div className="sugg-cost">{s.cost}</div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : <div className="empty-state">Select a chord to see suggestions</div>}
+                  </div>
+                </div>
+
+                {/* Circle of fifths */}
+                <div className="col-full panel">
+                  <div className="panel-head">
+                    <h3>Circle of fifths
+                      <span className="info-tip" tabIndex={0} aria-label="about the circle of fifths">i
+                        <span className="tip-content">
+                          The map your ear is using without knowing it. The accent-colored key is your detected primary; secondary highlights are still-possible alternatives. Faded keys have been eliminated by notes you've played.
+                        </span>
+                      </span>
+                    </h3>
+                  </div>
+                  <div className="panel-body" style={{display:'flex', gap:'24px', alignItems:'center', flexWrap:'wrap'}}>
+                    <CircleOfFifths primaryKey={primaryKey} aliveKeys={ambiguity.alive || []} />
+                    <div style={{flex:1, minWidth:'240px'}}>
+                      <div className="prose dropcap">
+                        Your progression carves a path through the <em>circle of fifths</em>. The chord in <strong>red</strong> is your primary key — the strongest candidate given every note you've played. Keys in <strong>teal</strong> are still alive as possibilities. Faded keys have been eliminated by a note your progression already contains.
+                      </div>
+                      <div className="prose" style={{marginTop:'14px'}}>
+                        This is the map your ear is using without knowing it — each chord either narrows the field or keeps options open. The craft is choosing when to commit and when to stay ambiguous.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+          )}
+        </div>
+
+      </div>
+
+      {showSaveModal && (
+        <SaveModal
+          chords={progression}
+          primaryKey={primaryKey}
+          preferFlat={preferFlat}
+          timeSignature={timeSignature}
+          defaultBeats={defaultBeats}
+          loadedFrom={loadedFrom}
+          onClose={()=>setShowSaveModal(false)}
+          onSaved={handleSaved}
+        />
+      )}
+
+      <div className="kbd-hints">
+        <span><kbd>space</kbd>play / stop</span>
+        <span><kbd>← →</kbd>step through chords</span>
+        <span><kbd>⌫</kbd>remove selected</span>
+        <span><kbd>⌘Z</kbd>undo</span>
+        <span><kbd>⌘⇧Z</kbd>redo</span>
+      </div>
+      <div className="footer-note">Harmonic & Compass</div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
