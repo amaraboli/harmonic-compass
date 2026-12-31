@@ -59,8 +59,8 @@ function LibraryPanel({ library, onLoad, onRefresh, preferFlat }) {
   const handleExport = async (e) => {
     const scope = e.shiftKey ? 'all' : 'user';
     const payload = await exportLibrary(scope);
-    if (payload.songCount === 0 && scope === 'user') {
-      alert('No songs of your own to export yet — shift-click to export the built-in reference songs too.');
+    if (payload.songCount === 0 && payload.templateCount === 0 && scope === 'user') {
+      alert('No personal songs or templates to export yet. Shift-click to include built-in references.');
     }
   };
 
@@ -80,11 +80,13 @@ function LibraryPanel({ library, onLoad, onRefresh, preferFlat }) {
       } else {
         onRefresh();
         const bits = [`Imported ${r.added} song${r.added===1?'':'s'}`];
-        if (r.skipped) bits.push(`${r.skipped} already in your library`);
+        if (r.templatesAdded) bits.push(`${r.templatesAdded} template${r.templatesAdded===1?'':'s'} restored`);
+        if (r.skipped + r.templatesSkipped) bits.push(`${r.skipped + r.templatesSkipped} already in your library`);
         if (r.malformed) bits.push(`${r.malformed} unreadable and skipped`);
         alert(bits.join(' · '));
       }
     } catch (err) {
+      onRefresh();
       alert('Import failed: ' + err.message);
     }
     e.target.value = '';
@@ -101,7 +103,7 @@ function LibraryPanel({ library, onLoad, onRefresh, preferFlat }) {
         </button>
         <div className="lib-utility">
           <button className="btn-utility" onClick={handleSeed} title="Add the built-in reference songs">samples</button>
-          <button className="btn-utility" onClick={handleExport} title="Export library to JSON">export</button>
+          <button className="btn-utility" onClick={handleExport} title="Export personal songs and templates. Shift-click to include built-in references.">export</button>
           <button className="btn-utility" onClick={()=>fileInputRef.current.click()} title="Import from JSON">import</button>
           <input ref={fileInputRef} type="file" accept=".json" style={{display:'none'}} onChange={handleImport} />
         </div>

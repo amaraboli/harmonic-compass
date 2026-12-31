@@ -134,7 +134,7 @@ const ALL_MAJOR_KEYS = [
 const ALL_MINOR_KEYS = ALL_MAJOR_KEYS.map(k => ({
   tonic: (k.tonic + 9) % 12, // relative minor is 3 semitones down / 9 up
   flats: k.flats,
-  name: noteAt(( k.tonic + 9) % 12, k.flats) + 'm',
+  name: noteAt((k.tonic + 9) % 12, k.flats),
   mode: 'minor',
 }));
 
@@ -282,6 +282,47 @@ function buildChordWithBass(chord) {
   return notes;
 }
 
+// Piano captures store the keys actually played, including doublings and
+// omissions. Typed chords and older saves still use a generated voicing.
+function hasVoicing({ voicing, root, bass }) {
+  if (!Array.isArray(voicing) || voicing.length < 2 || voicing.length > 36 ||
+      !voicing.every((n, i) => Number.isInteger(n) && n >= 21 && n <= 108 &&
+        (i === 0 || n > voicing[i - 1]))) return false;
+  const pcs = new Set(voicing.map(mod12));
+  return voicing[voicing.length - 1] - voicing[0] <= 35 && pcs.size >= 2 &&
+    pcs.has(root) && mod12(voicing[0]) === (bass ?? root);
+}
+
+function chordMidiNotes(chord, octave=4) {
+  if (hasVoicing(chord)) return [...chord.voicing];
+  const pitches = buildChord(chord.root, chord.quality);
+  let oct = octave;
+  const notes = pitches.map((p, i) => {
+    if (i && p < pitches[i - 1]) oct++;
+    return p + (oct + 1) * 12;
+  });
+  // Keep high extensions in view. A slash bass goes below the root octave.
+  if (chord.bass != null) notes.push(chord.bass + octave * 12);
+  return Math.max(...notes) > 83 && octave > 3 ? notes.map(n => n - 12) : notes;
+}
+
+function midiToName(m) { return SEMIS[mod12(m)] + (Math.floor(m / 12) - 1); }
+
+function transposeChord(chord, steps) {
+  // Discard spelling tied to the old key. Move the entire hand together
+  // by an octave if necessary at the ends of an 88-key piano.
+  const { rootName, bassName, voicing, ...rest } = chord;
+  const out = { ...rest, root: mod12(chord.root + steps) };
+  if (chord.bass != null) out.bass = mod12(chord.bass + steps);
+  if (hasVoicing(chord)) {
+    const low = voicing[0] + steps, high = voicing[voicing.length - 1] + steps;
+    const shift = steps + 12 * (low < 21 ? Math.ceil((21 - low) / 12)
+      : high > 108 ? -Math.ceil((high - 108) / 12) : 0);
+    out.voicing = voicing.map(n => n + shift);
+  }
+  return out;
+}
+
 // Which accidental should THIS chord use? The spelling you typed wins:
 // "Eb" stays E♭ and "D#" stays D♯ regardless of what key gets detected.
 // Chords without a typed spelling fall back to the key's preference.
@@ -423,16 +464,14 @@ function voiceLeadingCost(chordA, chordB) {
 /* ----- Key detection: Krumhansl-Schmuckler + structural evidence -----
    K-S (Krumhansl & Kessler 1982 probe-tone profiles) correlates the
    duration-weighted pitch-class distribution against all 24 key profiles.
-   It's the literature-standard algorithm, but alone it scores ~75% and
-   knows nothing about ORDER — so cadences, opening and closing tonics
-   are layered on top as structural evidence. */
+   The distribution loses chord order, so the scorer also considers
+   cadences and the opening and closing tonics. */
 const KS_MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
 const KS_MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 
 /* Aarden-Essen profiles — derived empirically from the Essen folksong corpus
    (Aarden 2003), not from lab probe-tone ratings. Much more peaked: non-scale
-   tones score near zero, so chromatic notes are strong NEGATIVE evidence.
-   Benchmarks ~90% vs K-S's ~74% as a single profile. */
+   tones score near zero, so chromatic notes weigh against a candidate. */
 const AE_MAJOR = [17.7661, 0.145624, 14.9265, 0.160186, 19.8049, 11.3587, 0.291248, 22.062, 0.145624, 8.15494, 0.232998, 4.95122];
 const AE_MINOR = [18.2648, 0.737619, 14.0499, 16.8599, 0.702494, 14.4362, 0.702494, 18.6161, 4.56621, 1.93186, 7.37619, 1.75623];
 
@@ -490,9 +529,8 @@ function ksCorrelation(pcVector, tonic, mode) {
 
 /* Ensemble correlation: average the correlation across all three profile
    sets (K-S perceptual, Aarden-Essen melodic, Bellman-Budge harmonic).
-   Meta-classifier studies (Nápoles López et al. 2019) show blending
-   profiles outperforms any single one. Pearson is scale-invariant, so
-   averaging correlations across differently-scaled profiles is sound. */
+   Equal weighting is a heuristic. Its performance depends on the
+   material, the scoring rules below and the target labels. */
 function blendedCorrelation(pcVector, tonic, mode) {
   const rotated = pcVector.map((_, i) => pcVector[mod12(i + tonic)]);
   const profiles = KEY_PROFILES[mode];
@@ -649,15 +687,19 @@ function unforgivenChromatics(chords, scaleSet) {
   const unforgiven = new Set();
   for (let i = 0; i < chords.length; i++) {
     const c = chords[i];
-    const out = buildChord(c.root, c.quality).filter(n => !scaleSet.has(n));
+    const out = buildChordWithBass(c).filter(n => !scaleSet.has(n));
     if (out.length === 0) continue;
     const next = chords[i + 1];
     if (next) {
       const iv = mod12(next.root - c.root);
       const fam = qualityFamily(c.quality);
-      const nextDiatonic = buildChord(next.root, next.quality).every(n => scaleSet.has(n));
+      const nextDiatonic = buildChordWithBass(next).every(n => scaleSet.has(n));
       if (nextDiatonic && ((iv === 5 && fam === 'maj') || (iv === 1 && fam === 'dim'))) {
-        continue; // secondary dominant / secondary leading-tone — forgiven
+        // A non-chord bass is not explained by the secondary chord.
+        if (out.includes(c.bass) && !buildChord(c.root, c.quality).includes(c.bass)) {
+          unforgiven.add(c.bass);
+        }
+        continue;
       }
     }
     out.forEach(n => unforgiven.add(n));
@@ -672,7 +714,7 @@ function unforgivenChromatics(chords, scaleSet) {
 function analyzeKeyAmbiguity(chords, defaultBeats=null, boundaries=[]) {
   if (chords.length === 0) return { alive: [], primary: null };
   const allNotesUsed = new Set();
-  chords.forEach(c => buildChord(c.root, c.quality).forEach(p => allNotesUsed.add(p)));
+  chords.forEach(c => buildChordWithBass(c).forEach(p => allNotesUsed.add(p)));
   const pcVector = pcDistribution(chords, defaultBeats);
 
   // Candidate keys: all major + all minor
@@ -750,33 +792,47 @@ function analyzeKeyAmbiguity(chords, defaultBeats=null, boundaries=[]) {
   return { alive, primary, all: scored };
 }
 
-/* ----- Key journey: modulation detection -----
-   Sliding-window K-S (the standard approach for local key context).
-   A modulation is reported only when a new key wins decisively and
-   sustains — a single chromatic chord won't trigger it. */
+/* Estimate changes between adjacent, non-overlapping spans. Each key must
+   beat the other on its own side and still win without the chord nearest
+   the boundary. A pivot chord alone should not establish a new key. */
 function keyJourney(chords, defaultBeats=null, windowSize=4, margin=12) {
-  if (chords.length < windowSize + 2) return [];
-  const wins = [];
+  if (!Number.isInteger(windowSize) || windowSize < 2 || chords.length < 2 * windowSize) return [];
+  const same = (a, b) => a.tonic === b.tonic && a.mode === b.mode;
+  const lead = (scores, other) => scores[0].score - scores.find(k => same(k, other)).score;
+  const scores = [];
   for (let i = 0; i + windowSize <= chords.length; i++) {
-    wins.push(analyzeKeyAmbiguity(chords.slice(i, i + windowSize), defaultBeats).all);
+    scores.push(analyzeKeyAmbiguity(chords.slice(i, i + windowSize), defaultBeats).all);
   }
-  // Hysteresis: the established key holds through ambiguous transition
-  // windows; a modulation is only declared when a challenger wins by a
-  // clear margin. This is the smoothing the sliding-window approach needs.
-  let cur = wins[0][0];
-  const segments = [{ tonic: cur.tonic, mode: cur.mode, name: cur.name, startIdx: 0, endIdx: windowSize - 1 }];
-  for (let i = 1; i < wins.length; i++) {
-    const best = wins[i][0];
-    const curInWin = wins[i].find(k => k.tonic === cur.tonic && k.mode === cur.mode);
-    const curScore = curInWin ? curInWin.score : -Infinity;
-    if ((best.tonic !== cur.tonic || best.mode !== cur.mode) && best.score - curScore > margin) {
-      cur = best;
-      segments.push({ tonic: cur.tonic, mode: cur.mode, name: cur.name, startIdx: i, endIdx: i + windowSize - 1 });
-    } else {
-      segments[segments.length - 1].endIdx = i + windowSize - 1;
+
+  const changes = [];
+  for (let i = windowSize; i < scores.length; i++) {
+    const left = scores[i - windowSize], right = scores[i];
+    const before = left[0], after = right[0];
+    if (same(before, after)) continue;
+    const strength = Math.min(lead(left, after), lead(right, before));
+    if (strength <= margin) continue;
+    if (!same(before, analyzeKeyAmbiguity(chords.slice(i - windowSize, i - 1), defaultBeats).primary) ||
+        !same(after, analyzeKeyAmbiguity(chords.slice(i + 1, i + windowSize), defaultBeats).primary)) continue;
+
+    // Competing boundaries within one window describe the same change.
+    const prev = changes[changes.length - 1];
+    if (prev && i - prev.i < windowSize) {
+      if (strength <= prev.strength) continue;
+      changes.pop();
     }
+    changes.push({ i, before, after, strength });
   }
-  return segments.length >= 2 ? segments : [];
+  if (!changes.length) return [];
+  const segment = ({ tonic, mode, name }, startIdx) =>
+    ({ tonic, mode, name, startIdx, endIdx: chords.length - 1 });
+  const segments = [segment(changes[0].before, 0)];
+  for (const { i, after } of changes) {
+    const current = segments[segments.length - 1];
+    if (same(current, after)) continue;
+    current.endIdx = i - 1;
+    segments.push(segment(after, i));
+  }
+  return segments;
 }
 
 /* ----- Per-section key analysis -----
@@ -1018,7 +1074,7 @@ function suggestNextChords(currentChord, keyTonic, mode='major', count=5, opts={
 function chordInKey(chord, keyTonic, mode='major') {
   const rn = romanNumeral(chord, keyTonic, mode);
   const scaleNotes = new Set(keyScaleNotes(keyTonic, mode));
-  const chordNotes = buildChord(chord.root, chord.quality);
+  const chordNotes = buildChordWithBass(chord);
   const outside = chordNotes.filter(n => !scaleNotes.has(n));
   return { rn, outsideCount: outside.length, isDiatonic: outside.length === 0 };
 }
@@ -1035,11 +1091,11 @@ function chordRoles(chord) {
   for (const k of ALL_MINOR_KEYS) {
     const info = chordInKey(chord, k.tonic, 'minor');
     if (info.isDiatonic) {
-      roles.push({ key: k.name.replace('m',' minor'), keyTonic: k.tonic, mode: 'minor', rn: info.rn, flats: k.flats });
+      roles.push({ key: k.name + ' minor', keyTonic: k.tonic, mode: 'minor', rn: info.rn, flats: k.flats });
     }
   }
   return roles;
 }
 
 
-export { ALL_MAJOR_KEYS, ALL_MINOR_KEYS, ALL_MODAL_KEYS, MODAL_SCALES, analyzeSections, sectionsModulate, sectionSegments, AE_MAJOR, AE_MINOR, BB_MAJOR, BB_MINOR, DISPLAY, FLAT_NAMES, KS_MAJOR, KS_MINOR, LETTERS, LETTER_PCS, MAJOR_SCALE, NATURAL_MINOR_SCALE, QUALITIES, QUALITY_ALIASES, QUALITY_GROUPS, SEMIS, analyzeKeyAmbiguity, blendedCorrelation, buildChord, buildChordWithBass, chordAccidentalPref, chordDisplayName, chordHarmonicFunction, chordInKey, chordNoteNames, chordRoles, intervalLetterSteps, keyJourney, keyScaleNotes, ksCorrelation, matchesDiatonic, motionEvidence, noteAt, parseChord, pc, pcDistribution, pearson, romanNumeral, spellNote, suggestNextChords, voiceLeadingCost, mod12, qualityFamily, effectiveBeats };
+export { hasVoicing, chordMidiNotes, midiToName, transposeChord, ALL_MAJOR_KEYS, ALL_MINOR_KEYS, ALL_MODAL_KEYS, MODAL_SCALES, analyzeSections, sectionsModulate, sectionSegments, AE_MAJOR, AE_MINOR, BB_MAJOR, BB_MINOR, DISPLAY, FLAT_NAMES, KS_MAJOR, KS_MINOR, LETTERS, LETTER_PCS, MAJOR_SCALE, NATURAL_MINOR_SCALE, QUALITIES, QUALITY_ALIASES, QUALITY_GROUPS, SEMIS, analyzeKeyAmbiguity, blendedCorrelation, buildChord, buildChordWithBass, chordAccidentalPref, chordDisplayName, chordHarmonicFunction, chordInKey, chordNoteNames, chordRoles, intervalLetterSteps, keyJourney, keyScaleNotes, ksCorrelation, matchesDiatonic, motionEvidence, noteAt, parseChord, pc, pcDistribution, pearson, romanNumeral, spellNote, suggestNextChords, voiceLeadingCost, mod12, qualityFamily, effectiveBeats };

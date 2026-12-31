@@ -29,6 +29,62 @@ t('identify C major', id[0]?.chord && chordDisplayName(id[0].chord), 'C');
 const inv = identifyChord([4, 7, 0], 4);
 t('identify C/E', inv[0]?.chord?.root, 0);
 
+// Pitch-class matches are not statistical confidence. Octaves add no harmony.
+t('a doubled C alone is not C5', identifyChord([60, 72], 60), []);
+t('an actual fifth still gives C5', identifyChord([60, 67], 60)[0]?.chord.quality, '5');
+t('a doubled triad matches exactly', identifyChord([48,55,64,72], 48)[0]?.exact, true);
+t('guide tones alone report the missing fifth',
+  identifyChord([0,4,10], 0).find(r => r.chord.root === 0 && r.chord.quality === '7')?.missing, [7]);
+for (const [bass, name] of [[0, 'C6'], [9, 'Am7']]) {
+  const top = identifyChord([0,4,7,9], bass)[0];
+  t('bass resolves shared notes as ' + name, chordDisplayName(top.chord), name);
+  t(name + ' is an exact pitch match', top.exact, true);
+}
+
+{
+  const { chordMidiNotes, midiToName, transposeChord } = await import('./src/engine/theory.js');
+  const wide = { ...parseChord('C'), voicing: [48,55,64,72], beats: 3 };
+  t('captured spacing and doubling survive replay', chordMidiNotes(wide).map(midiToName), ['C3','G3','E4','C5']);
+  const { midiBytes } = await import('./src/engine/midi.js');
+  const file = midiBytes([wide], 80, 2);
+  // First track starts at 22, followed by the seven-byte tempo event.
+  t('MIDI note-ons contain the played pitches in their original octaves',
+    [...file.slice(29, 45)], [0,144,48,80, 0,144,55,80, 0,144,64,80, 0,144,72,80]);
+  t('a seventh shell stays a shell', chordMidiNotes({ ...parseChord('C7'), voicing: [48,64,70] }), [48,64,70]);
+  t('typed C/E still uses its generated voicing', chordMidiNotes(parseChord('C/E')), [60,64,67,52]);
+  t('invalid captured data falls back to the symbol', chordMidiNotes({ ...wide, voicing: [999] }), [60,64,67]);
+  t('transpose preserves spacing and beats', transposeChord(wide, -2),
+    { root: 10, quality: 'maj', beats: 3, voicing: [46,53,62,70] });
+  t('transposition retains the inversion', transposeChord({ ...parseChord('C/E'), voicing: [52,55,60] }, 2),
+    { root: 2, quality: 'maj', bass: 6, voicing: [54,57,62] });
+}
+
+t('an exact slash chord outranks readings with unexplained notes',
+  identifyChord([53,60,64,67,70], 53)[0].exact, true);
+t('a fifth alone supplies no suspended tone',
+  identifyChord([0,7], 0).some(m => m.chord.root === 0 && m.chord.quality.includes('sus')), false);
+t('diminished fifth in the bass is second inversion',
+  identifyChord([0,3,6], 6).find(m => m.chord.root === 0 && m.chord.quality === 'dim')?.inversion, '2nd inversion');
+
+// Internal consistency only. Several chord names can fit the same notes.
+{
+  const { QUALITIES, buildChord } = await import('./src/engine/theory.js');
+  const failures = [];
+  for (let root = 0; root < 12; root++) {
+    for (const quality of Object.keys(QUALITIES)) {
+      const notes = buildChord(root, quality);
+      for (const bass of notes) {
+        const matches = identifyChord(notes, bass);
+        if (!matches[0]?.exact || !matches.some(m =>
+          m.exact && m.chord.root === root && m.chord.quality === quality)) {
+          failures.push([root, quality, bass]);
+        }
+      }
+    }
+  }
+  t('all defined chords round-trip in every key and inversion', failures, []);
+}
+
 // voice leading cost is symmetric-ish sanity: C->C is 0
 t('VL cost C->C', voiceLeadingCost(parseChord('C'), parseChord('C')).total, 0);
 
@@ -36,6 +92,42 @@ t('VL cost C->C', voiceLeadingCost(parseChord('C'), parseChord('C')).total, 0);
 const prog = ['C', 'F', 'G', 'C'].map(parseChord);
 const keys = analyzeKeyAmbiguity(prog);
 t('key of C-F-G-C', keys.primary?.tonic + ':' + keys.primary?.mode, '0:major');
+
+{
+  const { keyJourney, chordInKey, chordRoles, transposeChord } = await import('./src/engine/theory.js');
+  const inC = symbol => analyzeKeyAmbiguity([parseChord(symbol)]).all
+    .find(k => k.tonic === 0 && k.mode === 'major');
+  t('slash bass is part of key fit', inC('C/Db').outsideNotes, [1]);
+  t('diatonic inversions still fit', inC('C/E').outside, 0);
+  t('chord roles also check the bass', chordInKey(parseChord('C/Db'), 0).isDiatonic, false);
+  t('no C major role for C/Db', chordRoles(parseChord('C/Db')).some(k => k.key === 'C major'), false);
+  t('a return to the original key produces three adjacent spans',
+    keyJourney('C F G7 C G D7 G G C F G7 C'.split(' ').map(parseChord))
+      .map(s => [s.tonic, s.startIdx, s.endIdx]), [[0,0,3],[7,4,7],[0,8,11]]);
+  t('minor tonic is named once', analyzeKeyAmbiguity(['Am','Dm','E7','Am'].map(parseChord)).primary.name, 'A');
+  // Check all transpositions, including a loop longer than two analysis windows.
+  const errors = [];
+  for (let tonic = 0; tonic < 12; tonic++) {
+    const journey = symbols => keyJourney(symbols.split(' ').map(s => transposeChord(parseChord(s), tonic)));
+    for (const stable of ['C Dm G7 C Dm G7 C', 'C Dm G7 C Dm G7 C Dm G7 C',
+      'Dm G7 C Dm G7 C Dm G7 C Dm G7 C', 'C F G7 C D7 G G7 C']) {
+      if (journey(stable).length) errors.push([tonic, stable]);
+    }
+    for (const [symbols, split] of [
+      ['C F G7 C D G A7 D', 4],
+      ['C F G7 C C Dm G7 C D G A7 D D Em A7 D', 8],
+      ['C Dm G7 C C C G7 C D Em A7 D D D A7 D', 8],
+    ]) {
+      const segs = journey(symbols);
+      if (segs.length !== 2 || segs[0].tonic !== tonic || segs[1].tonic !== (tonic + 2) % 12 ||
+          segs.some(s => s.mode !== 'major') || segs[0].startIdx !== 0 || segs[0].endIdx !== split - 1 ||
+          segs[1].startIdx !== split || segs[1].endIdx !== symbols.split(' ').length - 1) {
+        errors.push([tonic, symbols, segs]);
+      }
+    }
+  }
+  t('local keys distinguish sustained changes from brief tonicizations across all keys', errors, []);
+}
 
 /* ----- Key detection regression suite (Phase 1 engine upgrade) -----
    Each case encodes a musical judgment the engine must keep honoring.
@@ -275,6 +367,51 @@ t('improv: A blues-over-major genuinely contains the E♭ blue note',
 const corpus = buildCorpus([{ id: 's1', title: 'Test Song', chords: ['C', 'Am', 'F', 'G'].map(parseChord), originalKey: 0 }]);
 const sugg = corpusSuggest(['C'].map(parseChord), 0, corpus);
 t('corpus suggests after C', sugg.length > 0, true);
+
+// The same title is not the same song. Repeats count toward frequency once
+// per occurrence, but attribution counts distinct library records.
+{
+  const { transitionSurprise, suggestionSource } = await import('./src/engine/knowledge.js');
+  const song = (id, origin, text) => ({
+    id, title: 'Sketch', originalKey: 0, origin, chords: text.split(' ').map(parseChord),
+  });
+  const saved = song('s', 'user', 'C F C F');
+  const ref = song('r', 'builtin', 'C F');
+  const mixed = buildCorpus([saved, ref]);
+  const afterC = corpus => corpusSuggest([parseChord('C')], 0, corpus)[0];
+  const move = afterC(mixed);
+  t('credit both sources despite the shared title', [move.count, move.yourSongs, move.referenceSongs],
+    [3, ['Sketch'], ['Sketch']]);
+  t('a repeated move in one song gets one credit', suggestionSource(afterC(buildCorpus([saved]))), '1 saved');
+  t('a fresh install never calls a built-in song personal', suggestionSource(afterC(buildCorpus([ref]))), '1 reference');
+  t('a mixed suggestion credits both sources', suggestionSource(move), '1 saved · 1 reference');
+  const two = buildCorpus([saved, song('other', 'user', 'C F')]);
+  t('different saves can share a title', suggestionSource(afterC(two)), '2 saved');
+  const tri = corpusSuggest(['G','C'].map(parseChord), 0,
+    buildCorpus([saved, song('b', 'builtin', 'G C F')]))[0];
+  t('matching the last two chords uses only that evidence', [tri.via, suggestionSource(tri)], ['trigram', '1 reference']);
+
+  // Enumerate the musical vocabulary independently of the smoothing formula.
+  for (const from of ['0:maj', '1:sus']) {
+    let sum = 0;
+    for (let d = 0; d < 12; d++) {
+      for (const family of ['maj','min','dim','aug','sus']) {
+        sum += transitionSurprise(from, d + ':' + family, mixed).p;
+      }
+    }
+    t('conditional probabilities sum to one after ' + from, Math.abs(sum - 1) < 1e-12, true);
+  }
+  const savedSongs = Array.from({length: 5}, (_, i) => song('s' + i, 'user', 'C F'));
+  const builtins = Array.from({length: 18}, (_, i) => song('b' + i, 'builtin', 'C G'));
+  const compare = songs => progressionNovelty(['C','G'].map(parseChord), 0, buildCorpus(songs));
+  const little = compare([...builtins, ...savedSongs.slice(0,4), song('solo', 'user', 'C')]);
+  t('one-chord saves supply no transitions', [little.personal, little.songCount, little.familiarCount], [false,18,1]);
+  t('personal saves cannot change a reference comparison', little.avgBits, compare(builtins).avgBits);
+  const personal = compare([...builtins, ...savedSongs]);
+  t('reference-only moves stay absent from a personal comparison',
+    [personal.personal, personal.songCount, personal.familiarCount], [true,5,0]);
+  t('built-ins cannot change personal surprise', personal.avgBits, compare(savedSongs).avgBits);
+}
 
 /* ----- Fixture regression: Althea (Grateful Dead) -----
    The built-in reference song is a permanent regression anchor. These
@@ -611,7 +748,7 @@ t('corpus suggests after C', sugg.length > 0, true);
   const modes = new Set(FIXTURES.map(f => f.mode));
   t('corpus: covers all four detectable modes',
     ['major','minor','mixolydian','dorian'].every(m => modes.has(m)), true);
-  t('corpus: is large enough for novelty to be meaningful', FIXTURES.length >= 5, true);
+  t('corpus: meets the reference display threshold', FIXTURES.length >= 5, true);
 
   /* ----- Key-detection benchmark -----
 
@@ -718,7 +855,7 @@ t('corpus suggests after C', sugg.length > 0, true);
   /* Novelty must not claim to describe the writer's taste when the corpus
      is almost entirely songs the app shipped with. */
   const nov = progressionNovelty(['C','Am','F','G'].map(parseChord), 0, corpus);
-  t('novelty: reliable once the corpus is large enough', nov.reliable, true);
+  t('novelty: reference songs meet the display threshold', nov.reliable, true);
   t('novelty: not treated as personal when built-ins dominate', nov.personal, false);
   t('novelty: label says reference songs, not "you"', /reference|conventional/.test(nov.label), true);
 
@@ -764,6 +901,57 @@ t('corpus suggests after C', sugg.length > 0, true);
   t('import: a colliding id does not destroy the local song', survived.title, 'My Tune');
   t('import: and the incoming song exists alongside it',
     (await S.loadLibrary()).songs.filter(s => s.title === 'Someone Elses Tune').length, 1);
+
+  // A template-only backup must restore on a fresh device without a parent song.
+  mem.clear();
+  const shape = await S.saveTemplateOnly({
+    chords: [{ ...parseChord('Dm7/A'), beats: 1 }, parseChord('C')],
+    originalKey: 0, mode: 'major', defaultBeats: 2,
+  });
+  await S.updateTemplate(shape.id, { name: 'Sketch', notes: 'Keep the bass low' });
+  const backup = S.buildExport(await S.loadLibrary());
+  mem.clear();
+  const restored = await S.importLibrary(JSON.stringify(backup));
+  const [copy] = (await S.loadLibrary()).templates;
+  t('import: template-only backup restores one shape', [restored.added, restored.templatesAdded], [0, 1]);
+  t('import: keeps annotations, rhythm and slash bass',
+    [copy?.name, copy?.notes, copy?.relativeDurations, copy?.cChords[0].bass],
+    ['Sketch', 'Keep the bass low', [0.5, 1], 9]);
+  t('import: template receives a fresh ID', copy?.id !== shape.id, true);
+  await S.updateTemplate(copy.id, { notes: 'Local edit' });
+  const repeat = await S.importLibrary(JSON.stringify(backup));
+  t('import: reimport preserves the local template',
+    [repeat.templatesSkipped, (await S.loadLibrary()).templates.map(t => t.notes)], [1, ['Local edit']]);
+  t('import: rejects a broken template rhythm', S.parseLibraryFile(JSON.stringify({
+    templates: [{ ...shape, relativeDurations: [1, -1] }],
+  })).malformed, 1);
+
+  const source = await S.saveSong({ title: 'Study', originalKey: 0, mode: 'major', chords: shape.cChords });
+  const linked = S.buildExport(await S.loadLibrary());
+  delete linked.songs[0].signature;
+  mem.clear();
+  await S.importLibrary(JSON.stringify(linked));
+  const imported = await S.loadLibrary();
+  t('import: template links only to the restored song',
+    [imported.songs[0].id !== source.id, imported.templates.length,
+      imported.templates[0].sourceSongs.map(s => s.songId)], [true, 1, [imported.songs[0].id]]);
+  t('import: missing cached signature does not duplicate a song',
+    (await S.importLibrary(JSON.stringify(linked))).skipped, 1);
+
+  const played = { ...linked.songs[0], chords: [{ ...parseChord('C'), voicing: [48,55,64,72] }] };
+  const closed = { ...played, chords: [{ ...parseChord('C'), voicing: [60,64,67] }] };
+  for (const voicing of [[65], [60,72], [60,55,64], [60,61,180], [53,57,60]]) {
+    const invalid = { ...played, chords: [{ ...parseChord('C'), voicing }] };
+    t('import: reject malformed or mismatched voicing ' + voicing.join(','),
+      S.parseLibraryFile(JSON.stringify({ songs: [invalid] })).malformed, 1);
+  }
+  const variants = JSON.stringify({ songs: [played, closed] });
+  t('import: same title and harmony can carry two different voicings',
+    (await S.importLibrary(variants)).added, 2);
+  t('import: played voicings survive a new export',
+    S.buildExport(await S.loadLibrary()).songs.filter(s => s.chords[0].voicing)
+      .map(s => s.chords[0].voicing).sort(), [[48,55,64,72], [60,64,67]]);
+  t('import: matching voicings still deduplicate', (await S.importLibrary(variants)).skipped, 2);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { SEMIS, chordDisplayName, mod12, noteAt, pc, romanNumeral } from '../engine/theory.js';
-import { attackNote, instrument, piano, releaseNote, releaseNotes } from '../engine/audio.js';
+import { chordDisplayName, midiToName, mod12, noteAt, romanNumeral } from '../engine/theory.js';
+import { attackNote, releaseNote, releaseNotes } from '../engine/audio.js';
 import { identifyChord } from '../engine/knowledge.js';
 
 /* ============================================================
@@ -26,7 +26,6 @@ const CAPTURE_KEYMAP = {
 };
 const CAPTURE_KEYLABEL = {};
 Object.entries(CAPTURE_KEYMAP).forEach(([k, v]) => { CAPTURE_KEYLABEL[v] = k.toUpperCase(); });
-function midiToName(m) { return SEMIS[mod12(m)] + (Math.floor(m / 12) - 1); }
 
 const PIANO_LOW = 48;  // C3
 const PIANO_HIGH = 83; // B5
@@ -48,6 +47,7 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
   const keysDownRef = useRef(keysDown);
   const capturedRef = useRef(captured);
   const mouseNoteRef = useRef(null);
+  const heldKeys = useRef(new Map()); // physical key → pitch at key-down, before octave shifts
 
   useEffect(() => {
     const ready = () => setSamplesReady(true);
@@ -110,13 +110,16 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
     setBuildMode(b => !b);
   };
   const clearAll = () => {
-    releaseNotes([...capturedRef.current, ...keysDownRef.current].map(midiToName));
+    heldKeys.current.clear();
+    mouseNoteRef.current = null;
+    releaseNotes([...new Set([...capturedRef.current, ...keysDownRef.current])].map(midiToName));
     keysDownRef.current = new Set();
     capturedRef.current = [];
     setKeysDown(new Set());
     setCaptured([]);
   };
 
+  const pitchName = p => noteAt(p, preferFlat).replace('#','♯').replace('b','♭');
   const candidates = useMemo(() => {
     if (captured.length < 2) return [];
     const sorted = [...captured].sort((a,b) => a-b);
@@ -124,9 +127,11 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
   }, [captured]);
 
   const commit = (cand) => {
-    const pick = cand || candidates[0];
+    const voicing = [...capturedRef.current].sort((a, b) => a - b);
+    const pick = cand || identifyChord(voicing, voicing[0])[0];
     if (!pick || !onAdd) return;
-    onAdd(pick.chord);
+    onAdd({ ...pick.chord, voicing });
+    if (buildModeRef.current) releaseNotes(voicing.map(midiToName));
     capturedRef.current = [];
     setCaptured([]);
   };
@@ -142,7 +147,10 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
         e.preventDefault();
         if (e.repeat) return;
         const midi = octaveBase + CAPTURE_KEYMAP[k];
-        if (midi >= PIANO_LOW && midi <= PIANO_HIGH) noteDown(midi);
+        if (midi >= PIANO_LOW && midi <= PIANO_HIGH) {
+          heldKeys.current.set(e.code || k, midi);
+          noteDown(midi);
+        }
       } else if (k === 'z') {
         e.preventDefault();
         setOctaveBase(b => Math.max(PIANO_LOW, b - 12));
@@ -158,26 +166,36 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
       }
     };
     const up = (e) => {
-      const tag = (e.target.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-      const k = e.key.toLowerCase();
-      if (k in CAPTURE_KEYMAP) {
-        const midi = octaveBase + CAPTURE_KEYMAP[k];
-        noteUp(midi);
-      }
+      const physical = e.code || e.key.toLowerCase();
+      const midi = heldKeys.current.get(physical);
+      if (midi == null) return;
+      heldKeys.current.delete(physical);
+      if (mouseNoteRef.current !== midi && ![...heldKeys.current.values()].includes(midi)) noteUp(midi);
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
-  }, [octaveBase, candidates]);
+  }, [octaveBase, onAdd]);
 
   // Mouse: press-and-hold a key exactly like a keyboard key
   useEffect(() => {
     const globalUp = () => {
-      if (mouseNoteRef.current !== null) { noteUp(mouseNoteRef.current); mouseNoteRef.current = null; }
+      const midi = mouseNoteRef.current;
+      mouseNoteRef.current = null;
+      if (midi != null && ![...heldKeys.current.values()].includes(midi)) noteUp(midi);
     };
     window.addEventListener('mouseup', globalUp);
-    return () => window.removeEventListener('mouseup', globalUp);
+    const blur = () => {
+      heldKeys.current.clear();
+      mouseNoteRef.current = null;
+      for (const midi of keysDownRef.current) noteUp(midi);
+      if (buildModeRef.current) releaseNotes(capturedRef.current.map(midiToName));
+    };
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('mouseup', globalUp);
+      window.removeEventListener('blur', blur);
+    };
   }, []);
   const mouseDownKey = (midi) => { mouseNoteRef.current = midi; noteDown(midi); };
 
@@ -227,7 +245,8 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
           {buildMode
             ? <>each press toggles a note — span anything, <kbd>Z</kbd>/<kbd>X</kbd> to reach other octaves</>
             : <>play it like a piano — <kbd>Z</kbd>/<kbd>X</kbd> shift octave (C{Math.floor(octaveBase / 12) - 1} under A)</>}
-          {captured.length >= 2 && <> · <kbd>↵</kbd> add chord · <kbd>esc</kbd> clear</>}
+          {candidates.length > 0 && <> · <kbd>↵</kbd> add chord</>}
+          {captured.length > 0 && <> · <kbd>esc</kbd> clear</>}
         </span>
         {!samplesReady && <span className="piano-loading">loading real piano…</span>}
       </div>
@@ -282,7 +301,7 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
               holding: {sorted.map(m => midiToName(m)).join(' · ')}
             </span>
             <span className="capture-voicing">
-              spans {spanStr}{doubled > 0 ? ` · ${doubled} doubled` : ''} · {uniquePcs} unique pitch{uniquePcs===1?'':'es'}
+              spans {spanStr}{doubled > 0 ? ` · ${doubled} doubled` : ''} · {uniquePcs === 1 ? 'octaves only' : uniquePcs + ' unique pitches'}
             </span>
             <button className="btn-ghost" onClick={clearAll}>clear (esc)</button>
           </div>
@@ -299,9 +318,12 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
               )}
               {c.inversion && <span className="cand-detail">{c.inversion}</span>}
               {c.missing.length > 0 && (
-                <span className="cand-detail">no {c.missing.map(p => noteAt(p, preferFlat).replace('#','\u266f').replace('b','\u266d')).join(', ')}</span>
+                <span className="cand-detail">no {c.missing.map(pitchName).join(', ')}</span>
               )}
-              <span className="cand-conf">{Math.round(c.confidence * 100)}%</span>
+              {c.extra.length > 0 && (
+                <span className="cand-detail">plus {c.extra.map(pitchName).join(', ')}</span>
+              )}
+              <span className="cand-conf">{c.exact ? 'exact notes' : c.missing.length ? 'partial' : 'extra notes'}</span>
               {i === 0 && <span className="cand-enter">\u21b5 adds</span>}
             </div>
           ))}

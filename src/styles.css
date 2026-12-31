@@ -199,7 +199,7 @@ html { transition: background 0.2s; }
 
 .capture-candidates { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
 .capture-cand {
-  display: flex; align-items: baseline; gap: 12px; padding: 8px 12px;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; padding: 8px 12px;
   border: 1px solid var(--line); border-radius: var(--radius-sm);
   cursor: pointer; transition: all 0.12s; background: var(--surface);
 }
@@ -1293,7 +1293,7 @@ button, .chord-cell, .role-item, .sugg-item, .improv-row, .ref-item,
   flex: 1; min-width: 140px; height: 6px; border-radius: 3px;
   background: var(--surface-3); overflow: hidden;
 }
-.novelty-fill { height: 100%; background: var(--accent); border-radius: 3px; }
+.novelty-fill { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 .novelty-label { font-family: var(--serif); font-style: italic; font-size: 13.5px; color: var(--ink-2); }
 .novelty-caveat {
   font-family: var(--sans); font-size: 12px; color: var(--mute); margin-top: 8px;

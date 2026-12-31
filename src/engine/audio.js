@@ -1,5 +1,5 @@
 import * as Tone from 'tone';
-import { SEMIS, buildChord } from './theory.js';
+import { chordMidiNotes, midiToName } from './theory.js';
 
 /* ----- Instrument: real sampled piano -----
    Salamander Grand Piano samples (the standard Tone.js sample set),
@@ -71,33 +71,7 @@ function releaseNote(noteName) {
 function releaseNotes(noteNames) { noteNames.forEach(releaseNote); }
 
 function chordToToneNotes(chord, octave=4) {
-  const pitches = buildChord(chord.root, chord.quality);
-  const stack = (rootOct) => {
-    const out = [];
-    let prevPc = pitches[0];
-    let currOct = rootOct;
-    out.push(SEMIS[pitches[0]] + rootOct);
-    for (let i = 1; i < pitches.length; i++) {
-      if (pitches[i] < prevPc) currOct++;
-      out.push(SEMIS[pitches[i]] + currOct);
-      prevPc = pitches[i];
-    }
-    return { out, topOct: currOct, topPc: prevPc };
-  };
-  // Wide voicings (13ths on high roots) can climb past B5 — shift the whole
-  // chord down an octave so it stays inside the visible keyboard (C3–B5).
-  let { out: notes, topOct, topPc } = stack(octave);
-  const topMidi = topPc + (topOct + 1) * 12;
-  let rootOct = octave;
-  if (topMidi > 83 && octave > 3) {
-    rootOct = octave - 1;
-    notes = stack(rootOct).out;
-  }
-  // Slash chord: add bass note an octave below the root
-  if (chord.bass !== undefined && chord.bass !== null) {
-    notes.push(SEMIS[chord.bass] + (rootOct - 1));
-  }
-  return notes;
+  return chordMidiNotes(chord, octave).map(midiToName);
 }
 
 async function playChord(chord, duration='1n') {
