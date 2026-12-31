@@ -1,4 +1,4 @@
-import { MODAL_SCALES, QUALITIES, noteAt, parseChord } from './theory.js';
+import { MODAL_SCALES, QUALITIES, hasVoicing, noteAt, parseChord } from './theory.js';
 import { progressionSignature, romanTemplate, toRelativeDurations, transposeToC } from './knowledge.js';
 import { FIXTURES, FIXTURE_VERSION, expandFixture } from './fixtures.js';
 
@@ -358,7 +358,8 @@ function parseLibraryFile(text) {
   }
   const pitch = p => Number.isInteger(p) && p >= 0 && p < 12;
   const validChord = c => c && pitch(c.root) && (c.bass == null || pitch(c.bass)) &&
-    typeof c.quality === 'string' && Object.hasOwn(QUALITIES, c.quality);
+    typeof c.quality === 'string' && Object.hasOwn(QUALITIES, c.quality) &&
+    (c.voicing == null || hasVoicing(c));
   const validMode = mode => mode == null || (typeof mode === 'string' && Object.hasOwn(MODAL_SCALES, mode));
   const songs = (data.songs || []).filter(s => s && typeof s.title === 'string' && validMode(s.mode) &&
     (s.artist == null || typeof s.artist === 'string') && pitch(s.originalKey) &&

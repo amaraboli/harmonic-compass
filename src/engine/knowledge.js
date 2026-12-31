@@ -400,7 +400,7 @@ function identifyChord(pitchClasses, bassPc = null) {
       results.push({ chord, rank: Math.round(rank * 100), exact, inversion, missing, extra: unaccounted });
     }
   }
-  results.sort((a, b) => b.rank - a.rank);
+  results.sort((a, b) => Number(b.exact) - Number(a.exact) || b.rank - a.rank);
   // Dedupe identical chord identities, keep best
   const seen = new Set();
   return results.filter(r => {

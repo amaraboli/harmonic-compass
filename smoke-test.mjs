@@ -59,6 +59,8 @@ for (const [bass, name] of [[0, 'C6'], [9, 'Am7']]) {
     { root: 2, quality: 'maj', bass: 6, voicing: [54,57,62] });
 }
 
+t('an exact slash chord outranks readings with unexplained notes',
+  identifyChord([53,60,64,67,70], 53)[0].exact, true);
 t('a fifth alone supplies no suspended tone',
   identifyChord([0,7], 0).some(m => m.chord.root === 0 && m.chord.quality.includes('sus')), false);
 t('diminished fifth in the bass is second inversion',
@@ -938,6 +940,11 @@ t('corpus suggests after C', sugg.length > 0, true);
 
   const played = { ...linked.songs[0], chords: [{ ...parseChord('C'), voicing: [48,55,64,72] }] };
   const closed = { ...played, chords: [{ ...parseChord('C'), voicing: [60,64,67] }] };
+  for (const voicing of [[65], [60,72], [60,55,64], [60,61,180], [53,57,60]]) {
+    const invalid = { ...played, chords: [{ ...parseChord('C'), voicing }] };
+    t('import: reject malformed or mismatched voicing ' + voicing.join(','),
+      S.parseLibraryFile(JSON.stringify({ songs: [invalid] })).malformed, 1);
+  }
   const variants = JSON.stringify({ songs: [played, closed] });
   t('import: same title and harmony can carry two different voicings',
     (await S.importLibrary(variants)).added, 2);

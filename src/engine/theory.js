@@ -284,11 +284,13 @@ function buildChordWithBass(chord) {
 
 // Piano captures store the keys actually played, including doublings and
 // omissions. Typed chords and older saves still use a generated voicing.
-function hasVoicing({ voicing }) {
-  return Array.isArray(voicing) && voicing.length > 0 &&
-    voicing[voicing.length - 1] - voicing[0] <= 35 && // three-octave capture range
-    voicing.every((n, i) => Number.isInteger(n) && n >= 21 && n <= 108 &&
-      (i === 0 || n > voicing[i - 1]));
+function hasVoicing({ voicing, root, bass }) {
+  if (!Array.isArray(voicing) || voicing.length < 2 || voicing.length > 36 ||
+      !voicing.every((n, i) => Number.isInteger(n) && n >= 21 && n <= 108 &&
+        (i === 0 || n > voicing[i - 1]))) return false;
+  const pcs = new Set(voicing.map(mod12));
+  return voicing[voicing.length - 1] - voicing[0] <= 35 && pcs.size >= 2 &&
+    pcs.has(root) && mod12(voicing[0]) === (bass ?? root);
 }
 
 function chordMidiNotes(chord, octave=4) {
@@ -1096,4 +1098,4 @@ function chordRoles(chord) {
 }
 
 
-export { chordMidiNotes, midiToName, transposeChord, ALL_MAJOR_KEYS, ALL_MINOR_KEYS, ALL_MODAL_KEYS, MODAL_SCALES, analyzeSections, sectionsModulate, sectionSegments, AE_MAJOR, AE_MINOR, BB_MAJOR, BB_MINOR, DISPLAY, FLAT_NAMES, KS_MAJOR, KS_MINOR, LETTERS, LETTER_PCS, MAJOR_SCALE, NATURAL_MINOR_SCALE, QUALITIES, QUALITY_ALIASES, QUALITY_GROUPS, SEMIS, analyzeKeyAmbiguity, blendedCorrelation, buildChord, buildChordWithBass, chordAccidentalPref, chordDisplayName, chordHarmonicFunction, chordInKey, chordNoteNames, chordRoles, intervalLetterSteps, keyJourney, keyScaleNotes, ksCorrelation, matchesDiatonic, motionEvidence, noteAt, parseChord, pc, pcDistribution, pearson, romanNumeral, spellNote, suggestNextChords, voiceLeadingCost, mod12, qualityFamily, effectiveBeats };
+export { hasVoicing, chordMidiNotes, midiToName, transposeChord, ALL_MAJOR_KEYS, ALL_MINOR_KEYS, ALL_MODAL_KEYS, MODAL_SCALES, analyzeSections, sectionsModulate, sectionSegments, AE_MAJOR, AE_MINOR, BB_MAJOR, BB_MINOR, DISPLAY, FLAT_NAMES, KS_MAJOR, KS_MINOR, LETTERS, LETTER_PCS, MAJOR_SCALE, NATURAL_MINOR_SCALE, QUALITIES, QUALITY_ALIASES, QUALITY_GROUPS, SEMIS, analyzeKeyAmbiguity, blendedCorrelation, buildChord, buildChordWithBass, chordAccidentalPref, chordDisplayName, chordHarmonicFunction, chordInKey, chordNoteNames, chordRoles, intervalLetterSteps, keyJourney, keyScaleNotes, ksCorrelation, matchesDiatonic, motionEvidence, noteAt, parseChord, pc, pcDistribution, pearson, romanNumeral, spellNote, suggestNextChords, voiceLeadingCost, mod12, qualityFamily, effectiveBeats };
