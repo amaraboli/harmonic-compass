@@ -29,7 +29,7 @@ boundary chord on each side. Short changes may go undetected.
   from. The engine can also name a transformation between two triads.
 - **Harmonic tension curve** (`src/engine/tension.js`) — the shape of a
   progression, built from three ingredients kept deliberately separate so you can
-  see which one is doing the work: functional position in the key, intrinsic
+  see each contribution. The inputs are functional position in the key, intrinsic
   dissonance from interval content (Huron's consonance weights), and distance
   outside the key.
 - **Modal interchange palette** (`src/engine/modes.js`) — every chord available by
@@ -48,7 +48,7 @@ boundary chord on each side. Short changes may go undetected.
 ## Evidence and limitations
 
 The key detector agrees with **13 of 18** reference labels. The tests track
-the five disagreements so changes are visible. Seventeen examples are marked
+the five disagreements so changes are visible. Sixteen examples are marked
 `verified: false`, and the examples are available during development.
 These results measure regression behavior. General accuracy still needs an
 independent, labeled evaluation with a policy for ambiguous keys. The chord
