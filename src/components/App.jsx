@@ -991,7 +991,7 @@ function App() {
                   <div className="section-keys">
                     <div className="label" style={{fontFamily:'var(--sans)', fontSize:'12px', color:'var(--mute)', marginBottom:'8px', fontWeight:500, textTransform:'none', letterSpacing:0}}>
                       {modulatesBySection
-                        ? 'Your sections are in different keys — each read on its own terms'
+                        ? 'Estimated keys by section'
                         : 'By section'}
                     </div>
                     {sectionKeys.map((sec, i) => (
@@ -1003,7 +1003,7 @@ function App() {
                     ))}
                     {modulatesBySection && (
                       <div className="ambig-why" style={{marginTop:'8px'}}>
-                        The overall key above is a compromise across sections that genuinely disagree — trust the per-section readings. Roman numerals in the progression follow each section's own key.
+                        Roman numerals follow the estimated key of each section. A short section can suggest more than one key.
                       </div>
                     )}
                   </div>
@@ -1017,7 +1017,7 @@ function App() {
                       <div key={i} className={`ambig-item ${isPrimary ? 'primary' : (isAlive ? 'alive' : 'dead')}`}>
                         <span className="ambig-key">{k.name} {k.mode}</span>
                         <span className="ambig-score">
-                          {k.outside === 0 ? 'fully fits' : k.outside === 1 ? '1 borrow' : `${k.outside} outside`}
+                          {k.outside === 0 ? 'fully fits' : k.outside === 1 ? '1 outside' : `${k.outside} outside`}
                         </span>
                       </div>
                     );
@@ -1025,7 +1025,7 @@ function App() {
                 </div>
                 {journey.length > 0 && (
                   <div className="tonicization-wrap">
-                    <div className="label" style={{fontFamily:'var(--sans)', fontSize:'12px', color:'var(--mute)', marginBottom:'6px', fontWeight:500}}>Key journey — this progression modulates</div>
+                    <div className="label" style={{fontFamily:'var(--sans)', fontSize:'12px', color:'var(--mute)', marginBottom:'6px', fontWeight:500}}>Estimated key changes</div>
                     {journey.map((seg, i) => (
                       <div key={i} className="tonicization-item">
                         <strong>{seg.name} {seg.mode}</strong>

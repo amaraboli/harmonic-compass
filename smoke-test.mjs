@@ -91,6 +91,42 @@ const prog = ['C', 'F', 'G', 'C'].map(parseChord);
 const keys = analyzeKeyAmbiguity(prog);
 t('key of C-F-G-C', keys.primary?.tonic + ':' + keys.primary?.mode, '0:major');
 
+{
+  const { keyJourney, chordInKey, chordRoles, transposeChord } = await import('./src/engine/theory.js');
+  const inC = symbol => analyzeKeyAmbiguity([parseChord(symbol)]).all
+    .find(k => k.tonic === 0 && k.mode === 'major');
+  t('slash bass is part of key fit', inC('C/Db').outsideNotes, [1]);
+  t('diatonic inversions still fit', inC('C/E').outside, 0);
+  t('chord roles also check the bass', chordInKey(parseChord('C/Db'), 0).isDiatonic, false);
+  t('no C major role for C/Db', chordRoles(parseChord('C/Db')).some(k => k.key === 'C major'), false);
+  t('a return to the original key produces three adjacent spans',
+    keyJourney('C F G7 C G D7 G G C F G7 C'.split(' ').map(parseChord))
+      .map(s => [s.tonic, s.startIdx, s.endIdx]), [[0,0,3],[7,4,7],[0,8,11]]);
+  t('minor tonic is named once', analyzeKeyAmbiguity(['Am','Dm','E7','Am'].map(parseChord)).primary.name, 'A');
+  // Check all transpositions, including a loop longer than two analysis windows.
+  const errors = [];
+  for (let tonic = 0; tonic < 12; tonic++) {
+    const journey = symbols => keyJourney(symbols.split(' ').map(s => transposeChord(parseChord(s), tonic)));
+    for (const stable of ['C Dm G7 C Dm G7 C', 'C Dm G7 C Dm G7 C Dm G7 C',
+      'Dm G7 C Dm G7 C Dm G7 C Dm G7 C', 'C F G7 C D7 G G7 C']) {
+      if (journey(stable).length) errors.push([tonic, stable]);
+    }
+    for (const [symbols, split] of [
+      ['C F G7 C D G A7 D', 4],
+      ['C F G7 C C Dm G7 C D G A7 D D Em A7 D', 8],
+      ['C Dm G7 C C C G7 C D Em A7 D D D A7 D', 8],
+    ]) {
+      const segs = journey(symbols);
+      if (segs.length !== 2 || segs[0].tonic !== tonic || segs[1].tonic !== (tonic + 2) % 12 ||
+          segs.some(s => s.mode !== 'major') || segs[0].startIdx !== 0 || segs[0].endIdx !== split - 1 ||
+          segs[1].startIdx !== split || segs[1].endIdx !== symbols.split(' ').length - 1) {
+        errors.push([tonic, symbols, segs]);
+      }
+    }
+  }
+  t('local keys distinguish sustained changes from brief tonicizations across all keys', errors, []);
+}
+
 /* ----- Key detection regression suite (Phase 1 engine upgrade) -----
    Each case encodes a musical judgment the engine must keep honoring.
    tonic pitch classes: C=0, D=2, E=4, F=5, G=7, A=9, B=11 */
