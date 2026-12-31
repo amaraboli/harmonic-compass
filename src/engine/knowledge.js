@@ -374,10 +374,10 @@ function noveltyLabel(score, reliable, personal = true) {
    The foundation for keyboard input: play/click notes, get the chord.
    Handles inversions (bass decides C6 vs Am7 on the same four notes),
    partial voicings (shells, arpeggios in progress), and added color.
-   Returns ranked candidates with confidence and what's missing/extra. */
+   Rank by a heuristic, and describe the match using the actual notes. */
 function identifyChord(pitchClasses, bassPc = null) {
   const input = [...new Set(pitchClasses.map(p => mod12(p)))];
-  if (input.length === 0) return [];
+  if (input.length < 2) return [];
   const inputSet = new Set(input);
   const results = [];
 
@@ -390,19 +390,20 @@ function identifyChord(pitchClasses, bassPc = null) {
 
       // Guide tones: the 3rd (or sus tone) and 7th define the quality.
       const third = q.intervals.find(iv => iv === 3 || iv === 4);
-      const hasThird = third === undefined || inputSet.has(mod12(root + third));
+      const definingTone = qName.includes('sus') ? q.intervals[1] : third;
+      const hasThird = definingTone === undefined || inputSet.has(mod12(root + definingTone));
       const seventh = q.intervals.find(iv => iv === 10 || iv === 11);
       const hasSeventh = seventh === undefined || inputSet.has(mod12(root + seventh));
 
-      let confidence;
+      let rank;
       if (missing.length === 0 && extra.length === 0) {
-        confidence = 1.0;                                   // exact
+        rank = 1.0;                                   // exact
       } else if (missing.length === 0 && extra.length > 0) {
-        confidence = Math.max(0.3, 0.75 - extra.length * 0.15); // chord + color notes
+        rank = Math.max(0.3, 0.75 - extra.length * 0.15); // chord + color notes
       } else if (extra.length === 0 && hasThird && hasSeventh) {
         // subset with the guide tones present (shell voicing / arpeggio so far)
         const coverage = (chordPcs.length - missing.length) / chordPcs.length;
-        confidence = 0.5 + coverage * 0.35;
+        rank = 0.5 + coverage * 0.35;
       } else {
         continue; // wrong guide tones or notes that contradict — not a candidate
       }
@@ -412,28 +413,33 @@ function identifyChord(pitchClasses, bassPc = null) {
       if (bassPc !== null) {
         const b = mod12(bassPc);
         if (b === root) {
-          confidence += 0.15; // root position — the natural reading
+          rank += 0.15; // root position — the natural reading
         } else if (chordSet.has(b)) {
           bass = b;
           const iv = mod12(b - root);
-          inversion = iv === 3 || iv === 4 ? '1st inversion'
-                    : iv === 7 ? '2nd inversion'
-                    : iv === 10 || iv === 11 ? '3rd inversion' : 'inversion';
-          confidence += 0.05;
+          const fifth = q.intervals.includes(7) ? 7 : q.intervals.find(n => n === 6 || n === 8);
+          inversion = iv === third ? '1st inversion'
+                    : iv === fifth ? '2nd inversion'
+                    : iv === seventh || (iv === 9 && qName === 'dim7') ? '3rd inversion' : 'inversion';
+          rank += 0.05;
         } else {
           bass = b; // non-chord bass — slash chord
-          confidence -= 0.05;
+          rank -= 0.05;
         }
       }
       // Occam: simpler qualities win ties (a triad over an add11 reading)
-      confidence -= q.intervals.length * 0.01;
+      rank -= q.intervals.length * 0.01;
 
       const chord = { root, quality: qName };
       if (bass !== null) chord.bass = bass;
-      results.push({ chord, confidence: Math.round(confidence * 100) / 100, inversion, missing, extra });
+      // A slash bass is part of the proposed symbol, even when it is
+      // outside the upper chord. Only report unexplained notes as extra.
+      const unaccounted = extra.filter(p => p !== bass);
+      const exact = !missing.length && !unaccounted.length;
+      results.push({ chord, rank: Math.round(rank * 100), exact, inversion, missing, extra: unaccounted });
     }
   }
-  results.sort((a, b) => b.confidence - a.confidence);
+  results.sort((a, b) => b.rank - a.rank);
   // Dedupe identical chord identities, keep best
   const seen = new Set();
   return results.filter(r => {

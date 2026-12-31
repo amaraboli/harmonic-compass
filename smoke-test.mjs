@@ -29,6 +29,60 @@ t('identify C major', id[0]?.chord && chordDisplayName(id[0].chord), 'C');
 const inv = identifyChord([4, 7, 0], 4);
 t('identify C/E', inv[0]?.chord?.root, 0);
 
+// Pitch-class matches are not statistical confidence. Octaves add no harmony.
+t('a doubled C alone is not C5', identifyChord([60, 72], 60), []);
+t('an actual fifth still gives C5', identifyChord([60, 67], 60)[0]?.chord.quality, '5');
+t('a doubled triad matches exactly', identifyChord([48,55,64,72], 48)[0]?.exact, true);
+t('guide tones alone report the missing fifth',
+  identifyChord([0,4,10], 0).find(r => r.chord.root === 0 && r.chord.quality === '7')?.missing, [7]);
+for (const [bass, name] of [[0, 'C6'], [9, 'Am7']]) {
+  const top = identifyChord([0,4,7,9], bass)[0];
+  t('bass resolves shared notes as ' + name, chordDisplayName(top.chord), name);
+  t(name + ' is an exact pitch match', top.exact, true);
+}
+
+{
+  const { chordMidiNotes, midiToName, transposeChord } = await import('./src/engine/theory.js');
+  const wide = { ...parseChord('C'), voicing: [48,55,64,72], beats: 3 };
+  t('captured spacing and doubling survive replay', chordMidiNotes(wide).map(midiToName), ['C3','G3','E4','C5']);
+  const { midiBytes } = await import('./src/engine/midi.js');
+  const file = midiBytes([wide], 80, 2);
+  // First track starts at 22, followed by the seven-byte tempo event.
+  t('MIDI note-ons contain the played pitches in their original octaves',
+    [...file.slice(29, 45)], [0,144,48,80, 0,144,55,80, 0,144,64,80, 0,144,72,80]);
+  t('a seventh shell stays a shell', chordMidiNotes({ ...parseChord('C7'), voicing: [48,64,70] }), [48,64,70]);
+  t('typed C/E still uses its generated voicing', chordMidiNotes(parseChord('C/E')), [60,64,67,52]);
+  t('invalid captured data falls back to the symbol', chordMidiNotes({ ...wide, voicing: [999] }), [60,64,67]);
+  t('transpose preserves spacing and beats', transposeChord(wide, -2),
+    { root: 10, quality: 'maj', beats: 3, voicing: [46,53,62,70] });
+  t('transposition retains the inversion', transposeChord({ ...parseChord('C/E'), voicing: [52,55,60] }, 2),
+    { root: 2, quality: 'maj', bass: 6, voicing: [54,57,62] });
+}
+
+t('a fifth alone supplies no suspended tone',
+  identifyChord([0,7], 0).some(m => m.chord.root === 0 && m.chord.quality.includes('sus')), false);
+t('diminished fifth in the bass is second inversion',
+  identifyChord([0,3,6], 6).find(m => m.chord.root === 0 && m.chord.quality === 'dim')?.inversion, '2nd inversion');
+
+// Internal consistency only. Several chord names can fit the same notes.
+{
+  const { QUALITIES, buildChord } = await import('./src/engine/theory.js');
+  const failures = [];
+  for (let root = 0; root < 12; root++) {
+    for (const quality of Object.keys(QUALITIES)) {
+      const notes = buildChord(root, quality);
+      for (const bass of notes) {
+        const matches = identifyChord(notes, bass);
+        if (!matches[0]?.exact || !matches.some(m =>
+          m.exact && m.chord.root === root && m.chord.quality === quality)) {
+          failures.push([root, quality, bass]);
+        }
+      }
+    }
+  }
+  t('all defined chords round-trip in every key and inversion', failures, []);
+}
+
 // voice leading cost is symmetric-ish sanity: C->C is 0
 t('VL cost C->C', voiceLeadingCost(parseChord('C'), parseChord('C')).total, 0);
 

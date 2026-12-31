@@ -1,5 +1,4 @@
-import { SEMIS, effectiveBeats } from './theory.js';
-import { chordToToneNotes } from './audio.js';
+import { SEMIS, chordMidiNotes, effectiveBeats } from './theory.js';
 
 /* ============================================================
    MIDI EXPORT — minimal standard MIDI file (format 0) writer
@@ -20,7 +19,7 @@ function vlq(n) {
   return bytes;
 }
 
-function exportMIDI(chords, bpm, defaultBeats, filename='harmonic-compass') {
+function midiBytes(chords, bpm, defaultBeats) {
   const TPQ = 480; // ticks per quarter note
   const fallback = 2;
   const events = []; // { tick, data: [status, ...] }
@@ -28,7 +27,7 @@ function exportMIDI(chords, bpm, defaultBeats, filename='harmonic-compass') {
   for (const ch of chords) {
     const beats = effectiveBeats(ch, defaultBeats) ?? fallback;
     const durTicks = Math.round(beats * TPQ);
-    const notes = chordToToneNotes(ch).map(noteNameToMidi).filter(n => n !== null);
+    const notes = chordMidiNotes(ch);
     notes.forEach(n => events.push({ tick, data: [0x90, n, 80] }));
     notes.forEach(n => events.push({ tick: tick + durTicks, data: [0x80, n, 0] }));
     tick += durTicks;
@@ -52,7 +51,11 @@ function exportMIDI(chords, bpm, defaultBeats, filename='harmonic-compass') {
     0x4d, 0x54, 0x68, 0x64, ...be32(6), ...be16(0), ...be16(1), ...be16(TPQ), // MThd
     0x4d, 0x54, 0x72, 0x6b, ...be32(track.length), ...track,                  // MTrk
   ];
-  const blob = new Blob([new Uint8Array(bytes)], { type: 'audio/midi' });
+  return new Uint8Array(bytes);
+}
+
+function exportMIDI(chords, bpm, defaultBeats, filename='harmonic-compass') {
+  const blob = new Blob([midiBytes(chords, bpm, defaultBeats)], { type: 'audio/midi' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -63,4 +66,4 @@ function exportMIDI(chords, bpm, defaultBeats, filename='harmonic-compass') {
 
 
 
-export { exportMIDI, noteNameToMidi, vlq };
+export { exportMIDI, midiBytes, noteNameToMidi, vlq };

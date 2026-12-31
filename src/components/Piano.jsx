@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { SEMIS, chordDisplayName, mod12, noteAt, pc, romanNumeral } from '../engine/theory.js';
-import { attackNote, instrument, piano, releaseNote, releaseNotes } from '../engine/audio.js';
+import { chordDisplayName, midiToName, mod12, noteAt, romanNumeral } from '../engine/theory.js';
+import { attackNote, releaseNote, releaseNotes } from '../engine/audio.js';
 import { identifyChord } from '../engine/knowledge.js';
 
 /* ============================================================
@@ -26,7 +26,6 @@ const CAPTURE_KEYMAP = {
 };
 const CAPTURE_KEYLABEL = {};
 Object.entries(CAPTURE_KEYMAP).forEach(([k, v]) => { CAPTURE_KEYLABEL[v] = k.toUpperCase(); });
-function midiToName(m) { return SEMIS[mod12(m)] + (Math.floor(m / 12) - 1); }
 
 const PIANO_LOW = 48;  // C3
 const PIANO_HIGH = 83; // B5
@@ -117,6 +116,7 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
     setCaptured([]);
   };
 
+  const pitchName = p => noteAt(p, preferFlat).replace('#','♯').replace('b','♭');
   const candidates = useMemo(() => {
     if (captured.length < 2) return [];
     const sorted = [...captured].sort((a,b) => a-b);
@@ -126,7 +126,7 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
   const commit = (cand) => {
     const pick = cand || candidates[0];
     if (!pick || !onAdd) return;
-    onAdd(pick.chord);
+    onAdd({ ...pick.chord, voicing: [...capturedRef.current].sort((a, b) => a - b) });
     capturedRef.current = [];
     setCaptured([]);
   };
@@ -282,7 +282,7 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
               holding: {sorted.map(m => midiToName(m)).join(' · ')}
             </span>
             <span className="capture-voicing">
-              spans {spanStr}{doubled > 0 ? ` · ${doubled} doubled` : ''} · {uniquePcs} unique pitch{uniquePcs===1?'':'es'}
+              spans {spanStr}{doubled > 0 ? ` · ${doubled} doubled` : ''} · {uniquePcs === 1 ? 'octaves only' : uniquePcs + ' unique pitches'}
             </span>
             <button className="btn-ghost" onClick={clearAll}>clear (esc)</button>
           </div>
@@ -299,9 +299,12 @@ function Piano({ litMidi = [], rootPc = null, onAdd, primaryKey, preferFlat }) {
               )}
               {c.inversion && <span className="cand-detail">{c.inversion}</span>}
               {c.missing.length > 0 && (
-                <span className="cand-detail">no {c.missing.map(p => noteAt(p, preferFlat).replace('#','\u266f').replace('b','\u266d')).join(', ')}</span>
+                <span className="cand-detail">no {c.missing.map(pitchName).join(', ')}</span>
               )}
-              <span className="cand-conf">{Math.round(c.confidence * 100)}%</span>
+              {c.extra.length > 0 && (
+                <span className="cand-detail">plus {c.extra.map(pitchName).join(', ')}</span>
+              )}
+              <span className="cand-conf">{c.exact ? 'exact notes' : c.missing.length ? 'partial' : 'extra notes'}</span>
               {i === 0 && <span className="cand-enter">\u21b5 adds</span>}
             </div>
           ))}

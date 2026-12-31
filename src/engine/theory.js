@@ -282,6 +282,45 @@ function buildChordWithBass(chord) {
   return notes;
 }
 
+// Piano captures store the keys actually played, including doublings and
+// omissions. Typed chords and older saves still use a generated voicing.
+function hasVoicing({ voicing }) {
+  return Array.isArray(voicing) && voicing.length > 0 &&
+    voicing[voicing.length - 1] - voicing[0] <= 35 && // three-octave capture range
+    voicing.every((n, i) => Number.isInteger(n) && n >= 21 && n <= 108 &&
+      (i === 0 || n > voicing[i - 1]));
+}
+
+function chordMidiNotes(chord, octave=4) {
+  if (hasVoicing(chord)) return [...chord.voicing];
+  const pitches = buildChord(chord.root, chord.quality);
+  let oct = octave;
+  const notes = pitches.map((p, i) => {
+    if (i && p < pitches[i - 1]) oct++;
+    return p + (oct + 1) * 12;
+  });
+  // Keep high extensions in view. A slash bass goes below the root octave.
+  if (chord.bass != null) notes.push(chord.bass + octave * 12);
+  return Math.max(...notes) > 83 && octave > 3 ? notes.map(n => n - 12) : notes;
+}
+
+function midiToName(m) { return SEMIS[mod12(m)] + (Math.floor(m / 12) - 1); }
+
+function transposeChord(chord, steps) {
+  // Discard spelling tied to the old key. Move the entire hand together
+  // by an octave if necessary at the ends of an 88-key piano.
+  const { rootName, bassName, voicing, ...rest } = chord;
+  const out = { ...rest, root: mod12(chord.root + steps) };
+  if (chord.bass != null) out.bass = mod12(chord.bass + steps);
+  if (hasVoicing(chord)) {
+    const low = voicing[0] + steps, high = voicing[voicing.length - 1] + steps;
+    const shift = steps + 12 * (low < 21 ? Math.ceil((21 - low) / 12)
+      : high > 108 ? -Math.ceil((high - 108) / 12) : 0);
+    out.voicing = voicing.map(n => n + shift);
+  }
+  return out;
+}
+
 // Which accidental should THIS chord use? The spelling you typed wins:
 // "Eb" stays E♭ and "D#" stays D♯ regardless of what key gets detected.
 // Chords without a typed spelling fall back to the key's preference.
@@ -1042,4 +1081,4 @@ function chordRoles(chord) {
 }
 
 
-export { ALL_MAJOR_KEYS, ALL_MINOR_KEYS, ALL_MODAL_KEYS, MODAL_SCALES, analyzeSections, sectionsModulate, sectionSegments, AE_MAJOR, AE_MINOR, BB_MAJOR, BB_MINOR, DISPLAY, FLAT_NAMES, KS_MAJOR, KS_MINOR, LETTERS, LETTER_PCS, MAJOR_SCALE, NATURAL_MINOR_SCALE, QUALITIES, QUALITY_ALIASES, QUALITY_GROUPS, SEMIS, analyzeKeyAmbiguity, blendedCorrelation, buildChord, buildChordWithBass, chordAccidentalPref, chordDisplayName, chordHarmonicFunction, chordInKey, chordNoteNames, chordRoles, intervalLetterSteps, keyJourney, keyScaleNotes, ksCorrelation, matchesDiatonic, motionEvidence, noteAt, parseChord, pc, pcDistribution, pearson, romanNumeral, spellNote, suggestNextChords, voiceLeadingCost, mod12, qualityFamily, effectiveBeats };
+export { chordMidiNotes, midiToName, transposeChord, ALL_MAJOR_KEYS, ALL_MINOR_KEYS, ALL_MODAL_KEYS, MODAL_SCALES, analyzeSections, sectionsModulate, sectionSegments, AE_MAJOR, AE_MINOR, BB_MAJOR, BB_MINOR, DISPLAY, FLAT_NAMES, KS_MAJOR, KS_MINOR, LETTERS, LETTER_PCS, MAJOR_SCALE, NATURAL_MINOR_SCALE, QUALITIES, QUALITY_ALIASES, QUALITY_GROUPS, SEMIS, analyzeKeyAmbiguity, blendedCorrelation, buildChord, buildChordWithBass, chordAccidentalPref, chordDisplayName, chordHarmonicFunction, chordInKey, chordNoteNames, chordRoles, intervalLetterSteps, keyJourney, keyScaleNotes, ksCorrelation, matchesDiatonic, motionEvidence, noteAt, parseChord, pc, pcDistribution, pearson, romanNumeral, spellNote, suggestNextChords, voiceLeadingCost, mod12, qualityFamily, effectiveBeats };

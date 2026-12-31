@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import * as Tone from 'tone';
-import { QUALITIES, analyzeKeyAmbiguity, analyzeSections, sectionsModulate, chordDisplayName, chordNoteNames, chordRoles, effectiveBeats, keyJourney, mod12, parseChord, romanNumeral, suggestNextChords } from '../engine/theory.js';
-import { chordToToneNotes, piano, playChord, playProgression, stopPlayback } from '../engine/audio.js';
-import { exportMIDI, noteNameToMidi } from '../engine/midi.js';
+import { chordMidiNotes, transposeChord, QUALITIES, analyzeKeyAmbiguity, analyzeSections, sectionsModulate, chordDisplayName, chordNoteNames, chordRoles, effectiveBeats, keyJourney, mod12, parseChord, romanNumeral, suggestNextChords } from '../engine/theory.js';
+import { piano, playChord, playProgression, stopPlayback } from '../engine/audio.js';
+import { exportMIDI } from '../engine/midi.js';
 import { buildCorpus, corpusSuggest, detectTonicizations, progressionNovelty, romanTemplate, uniqueSections } from '../engine/knowledge.js';
 import { neoRiemannianMoves, findTransform } from '../engine/neoriemannian.js';
 import { modalInterchangePalette, paletteByMode } from '../engine/modes.js';
@@ -366,12 +366,7 @@ function App() {
   };
 
   const loadFromLibrary = (item, targetTonic = null, opts = {}) => {
-    const shift = (chs, steps) => chs.map(c => {
-      const { rootName: _rn, bassName: _bn, ...rest } = c;
-      const out = { ...rest, root: mod12(c.root + steps) };
-      if (c.bass !== undefined && c.bass !== null) out.bass = mod12(c.bass + steps);
-      return out;
-    });
+    const shift = (chs, steps) => chs.map(c => transposeChord(c, steps));
     let chords;
     if (item.type === 'song') {
       chords = item.chords;
@@ -529,15 +524,7 @@ function App() {
   };
 
   const transpose = (steps) => {
-    setProgression(progression.map(c => {
-      // Typed spellings ("Eb") no longer describe the new pitch — drop them
-      const { rootName: _rn, bassName: _bn, ...rest } = c;
-      const out = { ...rest, root: (c.root + steps + 12) % 12 };
-      if (c.bass !== undefined && c.bass !== null) {
-        out.bass = (c.bass + steps + 12) % 12;
-      }
-      return out;
-    }));
+    setProgression(progression.map(c => transposeChord(c, steps)));
   };
 
   const loadExample = (ex) => {
@@ -575,7 +562,7 @@ function App() {
   const displayChord = (playing && playheadIdx !== null) ? progression[playheadIdx] : activeChord;
   // Exact voicing → MIDI numbers, so the piano lights the octaves you actually hear
   const litMidi = displayChord
-    ? chordToToneNotes(displayChord).map(noteNameToMidi).filter(n => n !== null)
+    ? chordMidiNotes(displayChord)
     : [];
 
   const tonicizations = useMemo(() => {
