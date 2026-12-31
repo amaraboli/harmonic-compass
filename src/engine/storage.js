@@ -1,4 +1,4 @@
-import { noteAt, parseChord } from './theory.js';
+import { MODAL_SCALES, QUALITIES, noteAt, parseChord } from './theory.js';
 import { progressionSignature, romanTemplate, toRelativeDurations, transposeToC } from './knowledge.js';
 import { FIXTURES, FIXTURE_VERSION, expandFixture } from './fixtures.js';
 
@@ -153,7 +153,7 @@ async function extractSectionTemplates({ chords, sections, originalKey, mode, so
 }
 
 // Find or create a template for a given progression signature (now includes relative duration pattern)
-async function upsertTemplate({ chords, originalKey, mode, songId, songTitle, defaultBeats, sectionName }) {
+async function upsertTemplate({ chords, originalKey, mode, songId, songTitle, defaultBeats, sectionName, name, notes }) {
   const signature = progressionSignature(chords, originalKey);
   const relDurs = toRelativeDurations(chords, defaultBeats).map(c => c.duration);
   // Templates match by chord signature only — not by duration. So a template can have
@@ -180,6 +180,7 @@ async function upsertTemplate({ chords, originalKey, mode, songId, songTitle, de
   const template = {
     id,
     type: 'template',
+    name, notes,
     signature,
     mode,
     cChords: transposeToC(chords, originalKey),
@@ -351,15 +352,27 @@ function parseLibraryFile(text) {
   if (!Array.isArray(data.songs) && !Array.isArray(data.templates)) {
     return { ok: false, error: 'No songs or templates found in this file.' };
   }
-  const validSong = (s) => s && typeof s === 'object' &&
-    typeof s.title === 'string' && Array.isArray(s.chords) &&
-    Number.isInteger(s.originalKey) &&
-    s.chords.every(c => c && Number.isInteger(c.root) && typeof c.quality === 'string');
+  if ((data.songs != null && !Array.isArray(data.songs)) ||
+      (data.templates != null && !Array.isArray(data.templates))) {
+    return { ok: false, error: 'Songs and templates must be lists.' };
+  }
+  const pitch = p => Number.isInteger(p) && p >= 0 && p < 12;
+  const validChord = c => c && pitch(c.root) && (c.bass == null || pitch(c.bass)) &&
+    typeof c.quality === 'string' && Object.hasOwn(QUALITIES, c.quality);
+  const validMode = mode => mode == null || (typeof mode === 'string' && Object.hasOwn(MODAL_SCALES, mode));
+  const songs = (data.songs || []).filter(s => s && typeof s.title === 'string' && validMode(s.mode) &&
+    (s.artist == null || typeof s.artist === 'string') && pitch(s.originalKey) &&
+    Array.isArray(s.chords) && s.chords.every(validChord) &&
+    (s.sections == null || (Array.isArray(s.sections) && s.sections.every(sec => sec && Number.isInteger(sec.at)))));
+  const templates = (data.templates || []).filter(t => t &&
+    Array.isArray(t.cChords) && t.cChords.length > 0 && t.cChords.every(validChord) &&
+    validMode(t.mode) &&
+    (t.relativeDurations == null || (Array.isArray(t.relativeDurations) &&
+      t.relativeDurations.length === t.cChords.length &&
+      t.relativeDurations.every(d => d == null || (Number.isFinite(d) && d > 0)))));
   return {
-    ok: true,
-    songs: (data.songs || []).filter(validSong),
-    templates: (data.templates || []).filter(t => t && typeof t === 'object' && typeof t.signature === 'string'),
-    malformed: (data.songs || []).filter(s => !validSong(s)).length,
+    ok: true, songs, templates,
+    malformed: (data.songs || []).length - songs.length + (data.templates || []).length - templates.length,
   };
 }
 
@@ -367,7 +380,7 @@ function parseLibraryFile(text) {
    every incoming record straight onto its own id, which silently destroyed
    any local song that happened to share one — the worst possible outcome
    for the one file you'd reach for after losing data. Now a song that is
-   already here (same title + artist + chord signature) is skipped, and
+   already here (same title, artist, chord signature and played voicings) is skipped, and
    anything genuinely new is given a fresh id so it cannot collide.
 
    Returns a report so the UI can say what actually happened instead of
@@ -378,27 +391,48 @@ async function importLibrary(file) {
   if (!parsed.ok) return { ok: false, error: parsed.error, added: 0, skipped: 0 };
 
   const existing = await loadLibrary();
-  const seen = new Set(existing.songs.map(s =>
-    [(s.title || '').toLowerCase(), (s.artist || '').toLowerCase(), s.signature].join('|')));
+  // Restore shapes before songs so section extraction links the new local
+  // song IDs to them. Never copy an exported id, source list or cached analysis.
+  const templateKey = t => (t.mode ?? 'major') + '|' + progressionSignature(t.cChords, 0);
+  const knownTemplates = new Set(existing.templates.map(templateKey));
+  let templatesAdded = 0, templatesSkipped = 0;
+  for (const t of parsed.templates) {
+    const key = templateKey(t);
+    if (knownTemplates.has(key)) { templatesSkipped++; continue; }
+    const chords = t.cChords.map((c, i) => ({ ...c, beats: t.relativeDurations?.[i] ?? 1 }));
+    const saved = await upsertTemplate({
+      chords, originalKey: 0, mode: t.mode ?? 'major', defaultBeats: 1,
+      name: typeof t.name === 'string' ? t.name : '',
+      notes: typeof t.notes === 'string' ? t.notes : '',
+    });
+    if (!await libGet('template:' + saved.id)) throw new Error('Could not store a template. Check browser storage.');
+    knownTemplates.add(key);
+    templatesAdded++;
+  }
+
+  const songKey = s => JSON.stringify([(s.title || 'Untitled').toLowerCase(), (s.artist || '').toLowerCase(),
+    progressionSignature(s.chords, s.originalKey), s.chords.map(c => c.voicing ?? null)]);
+  const seen = new Set(existing.songs.map(songKey));
 
   let added = 0, skipped = 0;
   for (const s of parsed.songs) {
-    const stamp = [(s.title || '').toLowerCase(), (s.artist || '').toLowerCase(), s.signature].join('|');
+    const stamp = songKey(s);
     if (seen.has(stamp)) { skipped++; continue; }
     seen.add(stamp);
     /* Re-save through the real pipeline so every derived field (roman
        numerals, C-transposition, per-section templates) is recomputed by
        the current engine. An old export made by an earlier version then
        arrives fully up to date instead of carrying stale analysis. */
-    await saveSong({
+    const saved = await saveSong({
       title: s.title, artist: s.artist, originalKey: s.originalKey,
-      mode: s.mode, chords: s.chords, label: s.label, notes: s.notes,
+      mode: s.mode ?? 'major', chords: s.chords, label: s.label, notes: s.notes,
       timeSignature: s.timeSignature, defaultBeats: s.defaultBeats,
       sections: s.sections, origin: s.origin, verified: s.verified,
     });
+    if (!await libGet('song:' + saved.id)) throw new Error('Could not store a song. Check browser storage.');
     added++;
   }
-  return { ok: true, added, skipped, malformed: parsed.malformed || 0 };
+  return { ok: true, added, skipped, templatesAdded, templatesSkipped, malformed: parsed.malformed };
 }
 
 /* Seed the built-in reference songs into the library. Runs each fixture

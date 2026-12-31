@@ -818,6 +818,52 @@ t('corpus suggests after C', sugg.length > 0, true);
   t('import: a colliding id does not destroy the local song', survived.title, 'My Tune');
   t('import: and the incoming song exists alongside it',
     (await S.loadLibrary()).songs.filter(s => s.title === 'Someone Elses Tune').length, 1);
+
+  // A template-only backup must restore on a fresh device without a parent song.
+  mem.clear();
+  const shape = await S.saveTemplateOnly({
+    chords: [{ ...parseChord('Dm7/A'), beats: 1 }, parseChord('C')],
+    originalKey: 0, mode: 'major', defaultBeats: 2,
+  });
+  await S.updateTemplate(shape.id, { name: 'Sketch', notes: 'Keep the bass low' });
+  const backup = S.buildExport(await S.loadLibrary());
+  mem.clear();
+  const restored = await S.importLibrary(JSON.stringify(backup));
+  const [copy] = (await S.loadLibrary()).templates;
+  t('import: template-only backup restores one shape', [restored.added, restored.templatesAdded], [0, 1]);
+  t('import: keeps annotations, rhythm and slash bass',
+    [copy?.name, copy?.notes, copy?.relativeDurations, copy?.cChords[0].bass],
+    ['Sketch', 'Keep the bass low', [0.5, 1], 9]);
+  t('import: template receives a fresh ID', copy?.id !== shape.id, true);
+  await S.updateTemplate(copy.id, { notes: 'Local edit' });
+  const repeat = await S.importLibrary(JSON.stringify(backup));
+  t('import: reimport preserves the local template',
+    [repeat.templatesSkipped, (await S.loadLibrary()).templates.map(t => t.notes)], [1, ['Local edit']]);
+  t('import: rejects a broken template rhythm', S.parseLibraryFile(JSON.stringify({
+    templates: [{ ...shape, relativeDurations: [1, -1] }],
+  })).malformed, 1);
+
+  const source = await S.saveSong({ title: 'Study', originalKey: 0, mode: 'major', chords: shape.cChords });
+  const linked = S.buildExport(await S.loadLibrary());
+  delete linked.songs[0].signature;
+  mem.clear();
+  await S.importLibrary(JSON.stringify(linked));
+  const imported = await S.loadLibrary();
+  t('import: template links only to the restored song',
+    [imported.songs[0].id !== source.id, imported.templates.length,
+      imported.templates[0].sourceSongs.map(s => s.songId)], [true, 1, [imported.songs[0].id]]);
+  t('import: missing cached signature does not duplicate a song',
+    (await S.importLibrary(JSON.stringify(linked))).skipped, 1);
+
+  const played = { ...linked.songs[0], chords: [{ ...parseChord('C'), voicing: [48,55,64,72] }] };
+  const closed = { ...played, chords: [{ ...parseChord('C'), voicing: [60,64,67] }] };
+  const variants = JSON.stringify({ songs: [played, closed] });
+  t('import: same title and harmony can carry two different voicings',
+    (await S.importLibrary(variants)).added, 2);
+  t('import: played voicings survive a new export',
+    S.buildExport(await S.loadLibrary()).songs.filter(s => s.chords[0].voicing)
+      .map(s => s.chords[0].voicing).sort(), [[48,55,64,72], [60,64,67]]);
+  t('import: matching voicings still deduplicate', (await S.importLibrary(variants)).skipped, 2);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
