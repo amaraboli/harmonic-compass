@@ -3,7 +3,7 @@ import * as Tone from 'tone';
 import { chordMidiNotes, transposeChord, QUALITIES, analyzeKeyAmbiguity, analyzeSections, sectionsModulate, chordDisplayName, chordNoteNames, chordRoles, effectiveBeats, keyJourney, mod12, parseChord, romanNumeral, suggestNextChords } from '../engine/theory.js';
 import { piano, playChord, playProgression, stopPlayback } from '../engine/audio.js';
 import { exportMIDI } from '../engine/midi.js';
-import { buildCorpus, corpusSuggest, detectTonicizations, progressionNovelty, romanTemplate, uniqueSections } from '../engine/knowledge.js';
+import { buildCorpus, corpusSuggest, suggestionSource, detectTonicizations, progressionNovelty, romanTemplate, uniqueSections } from '../engine/knowledge.js';
 import { neoRiemannianMoves, findTransform } from '../engine/neoriemannian.js';
 import { modalInterchangePalette, paletteByMode } from '../engine/modes.js';
 import { TensionCurve } from './TensionCurve.jsx';
@@ -230,15 +230,14 @@ function App() {
     return out;
   }, [progression]);
 
-  // The knowledge corpus — rebuilt from every song you've saved.
-  // This is what makes suggestions come from context, not just code.
+  // The suggestion index includes saved songs and built-in references.
   const corpus = useMemo(() => buildCorpus(library.songs), [library.songs]);
   const librarySuggestions = useMemo(() => {
     if (!activeChord || !primaryKey || corpus.songCount === 0) return [];
     return corpusSuggest(progression.slice(0, activeIdx + 1), primaryKey.tonic, corpus, 4);
   }, [progression, activeIdx, activeChord, primaryKey, corpus]);
 
-  /* How expected was this progression, given everything you've saved? */
+  /* Compare against a single, explicitly named source. */
   const novelty = useMemo(() => {
     if (!primaryKey) return null;
     return progressionNovelty(progression, primaryKey.tonic, corpus);
@@ -891,16 +890,14 @@ function App() {
           />
         </div>
 
-        {/* NEXT CHORD — Tier 1. The single most creative surface in the app:
-            one glance, one click to extend the progression. Your own corpus
-            leads (moves from songs you actually saved), theory follows. */}
+        {/* Next chord suggestions from the library and from theory. */}
         {activeChord && primaryKey && (suggestions.length > 0 || librarySuggestions.length > 0) && (
           <div className="col-full panel next-chord-panel">
             <div className="panel-head">
               <h3>Next chord
                 <span className="info-tip" tabIndex={0} aria-label="about next chord suggestions">i
                   <span className="tip-content">
-                    Ranked continuations from the selected chord. Amber chips come from your own saved songs; the rest from theory — diatonic moves, secondary dominants, borrowed color, tritone subs. Click one to hear it and add it.
+                    Amber suggestions show how many saved and built-in reference songs contain this move. Matches use scale degrees and chord families, so the exact extensions may differ. Other suggestions come from theory. Click to hear and add a chord.
                   </span>
                 </span>
               </h3>
@@ -913,11 +910,14 @@ function App() {
                     key={'lib' + i}
                     className="next-chip from-library"
                     onClick={() => { addChord(sg.chord); playChord(sg.chord); }}
-                    title={`appears ×${sg.count} in ${sg.songs.slice(0, 3).join(', ')}${sg.songs.length > 3 ? ` +${sg.songs.length - 3} more` : ''}`}
+                    title={[`${sg.count} family match${sg.count === 1 ? '' : 'es'} after ${sg.via === 'trigram' ? 'two chords' : 'one chord'}`,
+                      sg.yourSongs.length > 0 && 'Saved · ' + sg.yourSongs.join(', '),
+                      sg.referenceSongs.length > 0 && 'Reference · ' + sg.referenceSongs.join(', '),
+                    ].filter(Boolean).join('\n')}
                   >
                     <span className="next-chip-name">{chordDisplayName(sg.chord, preferFlat)}</span>
                     <span className="next-chip-rn">{(() => { const k = keyForIdx(activeIdx) || primaryKey; return romanNumeral(sg.chord, k.tonic, k.mode); })()}</span>
-                    <span className="next-chip-src">your songs ×{sg.count}</span>
+                    <span className="next-chip-src">{suggestionSource(sg)}</span>
                   </button>
                 ))}
                 {suggestions.slice(0, 8).map((sg, i) => (
@@ -1176,14 +1176,17 @@ function App() {
                           <div style={{marginTop:'18px', paddingTop:'14px', borderTop:'1px dashed var(--line)'}}>
                             <div className="novelty-row">
                               <span className="novelty-label">{novelty.label}</span>
-                              <span className="novelty-meter">
-                                <span className="novelty-fill" style={{width: `${Math.round(novelty.score * 100)}%`}} />
-                              </span>
+                              {novelty.reliable && (
+                                <span className="novelty-meter" aria-hidden="true">
+                                  <span className="novelty-fill" style={{width: `${100 * novelty.unfamiliarCount / novelty.transitions.length}%`}} />
+                                </span>
+                              )}
                             </div>
                             <div className="novelty-caveat">
                               {novelty.reliable
-                                ? `${novelty.familiarCount} of ${novelty.transitions.length} moves appear in your saved songs.`
-                                : `Measured against ${novelty.songCount} saved song${novelty.songCount === 1 ? '' : 's'} — too few to mean much yet. Save more and this starts telling you something real about your own habits.`}
+                                ? `Compared by degree and chord family across ${novelty.songCount} ${novelty.personal ? 'saved' : 'reference'} songs. Average surprise is ${novelty.avgBits.toFixed(2)} bits per move.`
+                                : 'Save five songs with at least two chords each to compare against your library.'}
+                              {!novelty.personal && novelty.reliable && ' Personal comparisons start at five saved songs of two chords or more.'}
                             </div>
                           </div>
                         )}

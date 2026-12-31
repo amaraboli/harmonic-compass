@@ -173,38 +173,34 @@ function signatureRoot(chords, tonic) {
    key-independent degree:family space, remembering which songs
    provided each piece of evidence and which exact qualities
    (colors) were used. */
-/* Evidence remembers WHOSE song it came from. `cell.songs` maps a title to
-   its origin ('user' or 'builtin') rather than to `true`, so a suggestion
-   can distinguish "you have done this in 3 of your songs" — a real claim
-   about the writer — from "it appears in 3 reference songs the app ships
-   with", which is a claim about the canon and means something else
-   entirely. Conflating them would make the library's headline feature
-   quietly dishonest as soon as the built-in corpus grew beyond a token
-   example. Object.keys() still yields the titles, so older readers of this
-   structure keep working unchanged. */
+// The corpus is an in-memory index. Keep song identities separate from
+// display titles, and count repeated occurrences separately from credits.
 function buildCorpus(songs) {
   const corpus = {
     bigrams: {}, trigrams: {}, openings: {},
     songCount: songs.length,
+    withMoves: { user: 0, builtin: 0 },
     userSongCount: songs.filter(s => (s.origin || 'user') !== 'builtin').length,
     builtinSongCount: songs.filter(s => s.origin === 'builtin').length,
   };
   const record = (table, from, to, song) => {
     if (!table[from]) table[from] = {};
-    if (!table[from][to.key]) table[from][to.key] = { count: 0, songs: {}, qualities: {} };
+    if (!table[from][to.key]) table[from][to.key] = { count: 0, savedCount: 0, songs: new Map(), qualities: {} };
     const cell = table[from][to.key];
     cell.count++;
-    cell.songs[song.title] = song.origin || 'user';
+    if (song.origin !== 'builtin') cell.savedCount++;
+    cell.songs.set(song.id ?? song, song);
     cell.qualities[to.quality] = (cell.qualities[to.quality] || 0) + 1;
   };
   for (const song of songs) {
     if (!song.chords || song.originalKey === undefined) continue;
     const toks = toDegreeTokens(song.chords, song.originalKey);
     if (toks.length === 0) continue;
+    if (toks.length > 1) corpus.withMoves[song.origin === 'builtin' ? 'builtin' : 'user']++;
     const t0 = tokKey(toks[0]);
-    if (!corpus.openings[t0]) corpus.openings[t0] = { count: 0, songs: {} };
+    if (!corpus.openings[t0]) corpus.openings[t0] = { count: 0, songs: new Map() };
     corpus.openings[t0].count++;
-    corpus.openings[t0].songs[song.title] = song.origin || 'user';
+    corpus.openings[t0].songs.set(song.id ?? song, song);
     for (let i = 0; i < toks.length - 1; i++) {
       const to = { key: tokKey(toks[i+1]), quality: toks[i+1].quality };
       record(corpus.bigrams, tokKey(toks[i]), to, song);
@@ -228,18 +224,16 @@ function corpusSuggest(progression, tonic, corpus, max=5) {
     if (!cells) return;
     for (const [toKey, cell] of Object.entries(cells)) {
       if (!results[toKey] || via === 'trigram') {
-        // pick the most common exact quality (color) seen in your songs
+        // Pick the most common exact quality within the matching family.
         const bestQuality = Object.entries(cell.qualities).sort((a,b)=>b[1]-a[1])[0][0];
         const [deg] = toKey.split(':');
-        const titles = Object.keys(cell.songs);
+        const sources = [...cell.songs.values()];
         results[toKey] = {
           chord: { root: mod12(tonic + parseInt(deg, 10)), quality: bestQuality },
           count: cell.count,
-          songs: titles,
-          // Split so the UI can attribute evidence accurately rather than
-          // calling every song in the corpus one of yours.
-          yourSongs: titles.filter(t => cell.songs[t] !== 'builtin'),
-          referenceSongs: titles.filter(t => cell.songs[t] === 'builtin'),
+          songs: sources.map(s => s.title),
+          yourSongs: sources.filter(s => s.origin !== 'builtin').map(s => s.title),
+          referenceSongs: sources.filter(s => s.origin === 'builtin').map(s => s.title),
           via,
         };
       }
@@ -255,38 +249,28 @@ function corpusSuggest(progression, tonic, corpus, max=5) {
     .slice(0, max);
 }
 
-/* ============================================================
-   NOVELTY  —  Phase 3
-   ============================================================
+function suggestionSource({ yourSongs, referenceSongs }) {
+  return [
+    yourSongs.length && yourSongs.length + ' saved',
+    referenceSongs.length && referenceSongs.length + ' reference',
+  ].filter(Boolean).join(' · ');
+}
 
-   The corpus already answers "what usually comes next?" This turns the
-   question around: given everything you've saved, how EXPECTED was the
-   move you actually made?
+// Additive smoothing over every supported degree and quality family.
+const NOVELTY_ALPHA = 0.5;
+const NOVELTY_VOCAB = 12 * new Set(Object.keys(QUALITIES).map(qualityFamily)).size;
+const NOVELTY_MIN_SONGS = 5; // display threshold, not statistical validation
 
-   Measured as surprise in bits — the information-theory quantity, which
-   is just a formal way of saying "how much did this tell me that I
-   didn't already assume." A move you make constantly costs near zero
-   bits. A move that never appears in your library costs a lot.
-
-   Smoothing matters here. Without it, any unseen transition would score
-   as infinitely surprising, which is both mathematically ugly and
-   musically wrong — you haven't saved every song you know. Add-alpha
-   smoothing gives unseen moves a small non-zero probability instead.
-
-   THE HONEST CAVEAT, which the UI is expected to show rather than bury:
-   this number describes your LIBRARY, not music. With four songs saved,
-   "novel" mostly means "not in those four songs." It becomes meaningful
-   as the corpus grows, and `reliable` says when that's happened.
-   ============================================================ */
-
-const NOVELTY_ALPHA = 0.5;      // smoothing weight for unseen transitions
-const NOVELTY_VOCAB = 48;       // 12 roots × 4 quality families
-const NOVELTY_MIN_SONGS = 5;    // below this, say so instead of pretending
-
-function transitionSurprise(fromKey, toKey, corpus) {
-  const row = corpus.bigrams[fromKey];
-  const total = row ? Object.values(row).reduce((s, c) => s + c.count, 0) : 0;
-  const seen = row && row[toKey] ? row[toKey].count : 0;
+function transitionSurprise(fromKey, toKey, corpus, source = 'all') {
+  const count = cell => {
+    if (!cell) return 0;
+    if (source === 'user') return cell.savedCount;
+    if (source === 'builtin') return cell.count - cell.savedCount;
+    return cell.count;
+  };
+  const row = corpus.bigrams[fromKey] || {};
+  const total = Object.values(row).reduce((sum, cell) => sum + count(cell), 0);
+  const seen = count(row[toKey]);
   const p = (seen + NOVELTY_ALPHA) / (total + NOVELTY_ALPHA * NOVELTY_VOCAB);
   return { bits: -Math.log2(p), p, seen, total };
 }
@@ -298,42 +282,32 @@ function progressionNovelty(chords, tonic, corpus) {
   if (!corpus || !chords || chords.length < 2) return null;
   const toks = toDegreeTokens(chords, tonic).map(tokKey);
 
-  const maxBits = -Math.log2(NOVELTY_ALPHA / (NOVELTY_ALPHA * NOVELTY_VOCAB));
+  // Never pool reference and saved counts when describing personal habits.
+  const { user: userSongCount, builtin: builtinSongCount } = corpus.withMoves;
+  const personal = userSongCount >= NOVELTY_MIN_SONGS;
+  const useReference = !personal && builtinSongCount >= NOVELTY_MIN_SONGS;
+  const songCount = useReference ? builtinSongCount : userSongCount;
+  const reliable = songCount >= NOVELTY_MIN_SONGS;
+  const uniformBits = Math.log2(NOVELTY_VOCAB);
   const transitions = [];
   for (let i = 0; i < toks.length - 1; i++) {
-    const s = transitionSurprise(toks[i], toks[i + 1], corpus);
+    const s = transitionSurprise(toks[i], toks[i + 1], corpus, useReference ? 'builtin' : 'user');
     transitions.push({
       at: i + 1, from: i,
       bits: s.bits,
       seen: s.seen,
       familiar: s.seen > 0,
-      score: Math.max(0, Math.min(1, s.bits / maxBits)),
+      score: Math.max(0, Math.min(1, s.bits / uniformBits)),
     });
   }
 
   const avgBits = transitions.reduce((s, t) => s + t.bits, 0) / transitions.length;
-  const score = Math.max(0, Math.min(1, avgBits / maxBits));
+  const score = Math.max(0, Math.min(1, avgBits / uniformBits));
   const unfamiliar = transitions.filter(t => !t.familiar);
 
   // The single most surprising move — usually the interesting one.
   let standout = null;
   for (const t of transitions) if (!standout || t.bits > standout.bits) standout = t;
-
-  /* Two different questions, deliberately not conflated:
-
-     `reliable` is about statistical power — are there enough songs here
-     for the number to mean anything at all?
-
-     `personal` is about attribution — is this corpus mostly the writer's
-     own work, or mostly the reference songs the app ships with? Only when
-     it's genuinely theirs can the app say "for you" and be telling the
-     truth. A corpus of built-ins can still be measured against; it just
-     answers a different question, and the label has to say so. */
-  const songCount = corpus.songCount || 0;
-  const userSongCount = corpus.userSongCount !== undefined ? corpus.userSongCount : songCount;
-  const builtinSongCount = corpus.builtinSongCount || 0;
-  const reliable = songCount >= NOVELTY_MIN_SONGS;
-  const personal = userSongCount >= NOVELTY_MIN_SONGS && userSongCount >= builtinSongCount;
 
   return {
     transitions,
@@ -347,27 +321,14 @@ function progressionNovelty(chords, tonic, corpus) {
     builtinSongCount,
     reliable,
     personal,
-    label: noveltyLabel(score, reliable, personal),
+    label: noveltyLabel(unfamiliar.length, transitions.length, reliable, personal),
   };
 }
 
-/* `personal` switches the wording between a claim about the writer and a
-   claim about the reference corpus. Saying "nothing like what you usually
-   save" about a library the user has barely contributed to would be a
-   fabrication dressed up as insight. */
-function noveltyLabel(score, reliable, personal = true) {
+function noveltyLabel(unseen, total, reliable, personal) {
   if (!reliable) return 'not enough saved songs to judge';
-  if (personal) {
-    if (score < 0.25) return 'well-worn ground for you';
-    if (score < 0.45) return 'mostly familiar, with a wrinkle';
-    if (score < 0.65) return 'a real departure';
-    return 'nothing like what you usually save';
-  }
-  // Measured against the built-in reference corpus, not the writer's own.
-  if (score < 0.25) return 'common ground in the reference songs';
-  if (score < 0.45) return 'mostly conventional, with a wrinkle';
-  if (score < 0.65) return 'a departure from the reference songs';
-  return 'nothing like the reference songs';
+  const source = personal ? 'your saved songs' : 'the reference songs';
+  return `${unseen} of ${total} ${total === 1 ? 'move' : 'moves'} absent from ${source}`;
 }
 
 /* ----- Chord identification: notes in, names out -----
@@ -506,4 +467,4 @@ function relatedSongs(songs) {
 
 
 
-export { buildCorpus, progressionNovelty, transitionSurprise, noveltyLabel, cVersionDisplay, chordKey, corpusSuggest, detectTonicizations, hasTimingInfo, identifyChord, progressionSignature, relatedSongs, romanTemplate, romanTemplateDisplay, signatureFamily, signatureRoot, templateRelations, toDegreeTokens, toRelativeDurations, tokKey, transposeToC, uniqueSections };
+export { suggestionSource, buildCorpus, progressionNovelty, transitionSurprise, noveltyLabel, cVersionDisplay, chordKey, corpusSuggest, detectTonicizations, hasTimingInfo, identifyChord, progressionSignature, relatedSongs, romanTemplate, romanTemplateDisplay, signatureFamily, signatureRoot, templateRelations, toDegreeTokens, toRelativeDurations, tokKey, transposeToC, uniqueSections };

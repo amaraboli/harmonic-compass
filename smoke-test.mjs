@@ -366,6 +366,51 @@ const corpus = buildCorpus([{ id: 's1', title: 'Test Song', chords: ['C', 'Am', 
 const sugg = corpusSuggest(['C'].map(parseChord), 0, corpus);
 t('corpus suggests after C', sugg.length > 0, true);
 
+// The same title is not the same song. Repeats count toward frequency once
+// per occurrence, but attribution counts distinct library records.
+{
+  const { transitionSurprise, suggestionSource } = await import('./src/engine/knowledge.js');
+  const song = (id, origin, text) => ({
+    id, title: 'Sketch', originalKey: 0, origin, chords: text.split(' ').map(parseChord),
+  });
+  const saved = song('s', 'user', 'C F C F');
+  const ref = song('r', 'builtin', 'C F');
+  const mixed = buildCorpus([saved, ref]);
+  const afterC = corpus => corpusSuggest([parseChord('C')], 0, corpus)[0];
+  const move = afterC(mixed);
+  t('credit both sources despite the shared title', [move.count, move.yourSongs, move.referenceSongs],
+    [3, ['Sketch'], ['Sketch']]);
+  t('a repeated move in one song gets one credit', suggestionSource(afterC(buildCorpus([saved]))), '1 saved');
+  t('a fresh install never calls a built-in song personal', suggestionSource(afterC(buildCorpus([ref]))), '1 reference');
+  t('a mixed suggestion credits both sources', suggestionSource(move), '1 saved · 1 reference');
+  const two = buildCorpus([saved, song('other', 'user', 'C F')]);
+  t('different saves can share a title', suggestionSource(afterC(two)), '2 saved');
+  const tri = corpusSuggest(['G','C'].map(parseChord), 0,
+    buildCorpus([saved, song('b', 'builtin', 'G C F')]))[0];
+  t('matching the last two chords uses only that evidence', [tri.via, suggestionSource(tri)], ['trigram', '1 reference']);
+
+  // Enumerate the musical vocabulary independently of the smoothing formula.
+  for (const from of ['0:maj', '1:sus']) {
+    let sum = 0;
+    for (let d = 0; d < 12; d++) {
+      for (const family of ['maj','min','dim','aug','sus']) {
+        sum += transitionSurprise(from, d + ':' + family, mixed).p;
+      }
+    }
+    t('conditional probabilities sum to one after ' + from, Math.abs(sum - 1) < 1e-12, true);
+  }
+  const savedSongs = Array.from({length: 5}, (_, i) => song('s' + i, 'user', 'C F'));
+  const builtins = Array.from({length: 18}, (_, i) => song('b' + i, 'builtin', 'C G'));
+  const compare = songs => progressionNovelty(['C','G'].map(parseChord), 0, buildCorpus(songs));
+  const little = compare([...builtins, ...savedSongs.slice(0,4), song('solo', 'user', 'C')]);
+  t('one-chord saves supply no transitions', [little.personal, little.songCount, little.familiarCount], [false,18,1]);
+  t('personal saves cannot change a reference comparison', little.avgBits, compare(builtins).avgBits);
+  const personal = compare([...builtins, ...savedSongs]);
+  t('reference-only moves stay absent from a personal comparison',
+    [personal.personal, personal.songCount, personal.familiarCount], [true,5,0]);
+  t('built-ins cannot change personal surprise', personal.avgBits, compare(savedSongs).avgBits);
+}
+
 /* ----- Fixture regression: Althea (Grateful Dead) -----
    The built-in reference song is a permanent regression anchor. These
    assertions run the fixture through the REAL save pipeline (in-memory
@@ -701,7 +746,7 @@ t('corpus suggests after C', sugg.length > 0, true);
   const modes = new Set(FIXTURES.map(f => f.mode));
   t('corpus: covers all four detectable modes',
     ['major','minor','mixolydian','dorian'].every(m => modes.has(m)), true);
-  t('corpus: is large enough for novelty to be meaningful', FIXTURES.length >= 5, true);
+  t('corpus: meets the reference display threshold', FIXTURES.length >= 5, true);
 
   /* ----- Key-detection benchmark -----
 
@@ -808,7 +853,7 @@ t('corpus suggests after C', sugg.length > 0, true);
   /* Novelty must not claim to describe the writer's taste when the corpus
      is almost entirely songs the app shipped with. */
   const nov = progressionNovelty(['C','Am','F','G'].map(parseChord), 0, corpus);
-  t('novelty: reliable once the corpus is large enough', nov.reliable, true);
+  t('novelty: reference songs meet the display threshold', nov.reliable, true);
   t('novelty: not treated as personal when built-ins dominate', nov.personal, false);
   t('novelty: label says reference songs, not "you"', /reference|conventional/.test(nov.label), true);
 
