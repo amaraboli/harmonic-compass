@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node smoke-test.mjs"
+    "test": "node smoke-test.mjs",
+    "test:browser": "node browser-test.mjs"
   },
   "dependencies": {
     "react": "^18.2.0",
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.2.0",
+    "playwright-core": "1.62.1",
     "vite": "^5.0.0"
   }
 }

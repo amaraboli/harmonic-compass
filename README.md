@@ -81,6 +81,8 @@ npm run build
 ```
 
 The engine tests also run directly with `node smoke-test.mjs` without installing dependencies.
+After a build, `npm run test:browser` exercises the app in installed Chrome
+with an empty browser profile and external requests blocked.
 
 ## Structure
 ```
